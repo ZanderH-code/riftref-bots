@@ -1,0 +1,18 @@
+[Unit]
+Description=RiftRef QQ Notification Hub
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/ubuntu/codeproject/riftref-qq-official
+ExecStart=/home/ubuntu/codeproject/riftref-qq-official/.venv/bin/python /home/ubuntu/codeproject/riftref-qq-official/notify_hub.py
+Restart=on-failure
+RestartPreventExitStatus=78
+RestartSec=30s
+NoNewPrivileges=yes
+PrivateTmp=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target

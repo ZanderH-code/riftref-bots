@@ -1,0 +1,41 @@
+"""Shared core utilities for RiftRef bots (riftref-bot and riftref-qq-official)."""
+from .text_utils import (
+    CHAMPION_NICKNAMES,
+    CN_COLORS,
+    CN_COST_KEYWORDS,
+    CN_KEYWORDS,
+    CN_NUMERALS,
+    EN_RUNE_NAMES,
+    _clean_cn_token,
+    _clean_en_token,
+    _cn_rune_phrase,
+    _join_cn_components,
+    _join_en_components,
+    _render_cn_rune_run,
+    _render_en_resource_run,
+    champion_tag_aliases,
+    clean,
+    find_legend_mentions,
+)
+from .data_loader import HotReloadTracker, resolve_data_dir
+
+__all__ = [
+    'CHAMPION_NICKNAMES',
+    'CN_COLORS',
+    'CN_COST_KEYWORDS',
+    'CN_KEYWORDS',
+    'CN_NUMERALS',
+    'EN_RUNE_NAMES',
+    '_clean_cn_token',
+    '_clean_en_token',
+    '_cn_rune_phrase',
+    '_join_cn_components',
+    '_join_en_components',
+    '_render_cn_rune_run',
+    '_render_en_resource_run',
+    'champion_tag_aliases',
+    'clean',
+    'find_legend_mentions',
+    'HotReloadTracker',
+    'resolve_data_dir',
+]

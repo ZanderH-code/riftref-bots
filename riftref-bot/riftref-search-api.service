@@ -1,0 +1,16 @@
+[Unit]
+Description=RiftRef local referee search API
+After=network.target
+
+[Service]
+User=riftadmin
+WorkingDirectory=/home/riftadmin/riftref-bot
+Environment=RIFTREF_DATA_DIR=/home/riftadmin/riftref-bot/data
+ExecStart=/home/riftadmin/riftref-bot/.venv/bin/uvicorn search_api:app --host 127.0.0.1 --port 8091
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

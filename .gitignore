@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Secrets & local runtime config
+.env
+*.env
+!*.env.example
+!.env.example
+*.key
+*.pem
+x-monitor.json
+x-monitor-state.json
+
+# Runtime state, logs & large data snapshots
+logs/
+napcat/
+x-outbox/
+reports/
+*.log
+*.bak*
+data/cards-catalog*.json
+data/site-search*.json
+data/sources.json
+data/schedule.json

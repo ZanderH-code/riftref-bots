@@ -1,0 +1,12 @@
+[Unit]
+Description=Check official Riftbound source changes
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=riftadmin
+ExecStart=/usr/bin/python3 /home/riftadmin/riftref-bot/official_source_monitor.py
+TimeoutStartSec=900
+NoNewPrivileges=true
+PrivateTmp=true

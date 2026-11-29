@@ -1,0 +1,76 @@
+[
+  {
+    "id": "graves-ahri-legend",
+    "status": "pending_review",
+    "question": "男枪进攻阿狸的战场，男枪效果和阿狸头的结算顺序是怎样的",
+    "draft_expectation": "应检索格雷福斯和九尾妖狐的具体卡面、勘误及适用规则。结算顺序和最终伤害的预期裁定尚需人工确认。",
+    "required_evidence": [
+      {"kind": "Card", "contains": ["敌方单位进攻", "不得低于1"], "href": "/zh/cards/?card=ogn-255-298"},
+      {"kind": "Card", "contains": ["进攻或防守", "等同于我战力"], "href": "/zh/cards/?card=rad-085-167"}
+    ]
+  },
+  {
+    "id": "hidden-kennen-source",
+    "status": "pending_review",
+    "question": "翻出待命的黄凯南眩晕对手单位，对手反应罡风凯南，还会眩晕吗？",
+    "draft_expectation": "需要核对凯南的具体卡面与罡风的作用。若符合规则 811.1.d.3.a 的条件，且效果结算时来源已不在场，则无法引用其打出前所在战场的信息，发生目标指定失效。最终卡牌裁定待确认。",
+    "required_evidence": [
+      {"kind": "Rule", "code": "811.1.d.3.a", "contains": ["合法目标", "目标指定失效"], "href": "/zh/pages/70baf3b6bfd82c9c/#zh-70baf3b6bfd82c9c-9fa54ae75cf6"}
+    ]
+  },
+  {
+    "id": "hidden-unit-source",
+    "status": "pending_review",
+    "question": "翻出待命牌祸心陌客回手对手单位，对手反应罡风他，还能回手吗？",
+    "draft_expectation": "需要核对祸心陌客的具体卡面与罡风的作用。若符合规则 811.1.d.3.a 的条件，且效果结算时来源已不在场，则无法引用其打出前所在战场的信息，发生目标指定失效。最终卡牌裁定待确认。",
+    "required_evidence": [
+      {"kind": "Rule", "code": "811.1.d.3.a", "contains": ["合法目标", "目标指定失效"], "href": "/zh/pages/70baf3b6bfd82c9c/#zh-70baf3b6bfd82c9c-9fa54ae75cf6"}
+    ]
+  },
+  {
+    "id": "unperformable-effects",
+    "status": "pending_review",
+    "question": "当我使用了一张卡牌，但其所有效果都无法执行，我是否成功打出了它？",
+    "draft_expectation": "根据起源系列裁判 FAQ，无法实现的指示被忽略；若所有指示均无法实现，卡牌仍可被打出并完成结算，但不会产生效果。应核对是否有与具体情境相关的现行规则或勘误。",
+    "required_evidence": [
+      {"kind": "FAQ", "contains": ["所有效果都无法执行", "仍可被打出"], "href": "/zh/faq/0298feca5fbe1744/#zh-0298feca5fbe1744-86e10fe65d42"}
+    ]
+  },
+  {
+    "id": "draw-scenarios",
+    "status": "pending_review",
+    "question": "什么情况下会出现平局？",
+    "draft_expectation": "不能只列一种情况或混淆单局与整场比赛。赛事规则 408.2.b 涉及额外回合后的比分，410.1 涉及一局对局结束前的协议平局；应继续检查其他适用规则。",
+    "required_evidence": [
+      {"kind": "Rule", "code": "408.2.b", "contains": ["额外回合", "平局"], "href": "/zh/pages/3150446d5dde495f/#zh-3150446d5dde495f-c4e2e4a43516"},
+      {"kind": "Rule", "code": "410.1", "contains": ["协议", "平局"], "href": "/zh/pages/3150446d5dde495f/#zh-3150446d5dde495f-e632ac3454e7"}
+    ]
+  },
+  {
+    "id": "damage-cleanup",
+    "status": "pending_review",
+    "question": "护驾、灵魂折镜和电能震荡如何结算？",
+    "draft_expectation": "先确认三张卡的卡面和勘误，再依实际伤害与战力判断。若涉及致命伤害及清理，应核对规则 142.4.b 和 323.4；本题缺少完整场景，不能据此断言具体结果。",
+    "required_evidence": [
+      {"kind": "Rule", "code": "142.4.b", "contains": ["致命伤害", "非零"], "href": "/zh/pages/70baf3b6bfd82c9c/#zh-70baf3b6bfd82c9c-65c722f0e4b5"},
+      {"kind": "Rule", "code": "323.4", "contains": ["致命伤害", "废牌堆"], "href": "/zh/pages/70baf3b6bfd82c9c/#zh-70baf3b6bfd82c9c-54a02137c71a"}
+    ]
+  },
+  {
+    "id": "conquer-response-two-combats",
+    "status": "pending_review",
+    "question": "A玩家7战力单位进攻B玩家控制的有一个迅捷蟹的祖安地沟，B玩家有一个远见面具，A玩家征服成功触发祖安地沟时，B玩家响应打出橙狮子狗到战场，最后橙狮子狗是多少战力？",
+    "draft_expectation": "不要假定征服触发时战斗已经结束。追踪征服触发链结算、响应单位进入仍在进行的战斗并获得身份、战斗结束时移除身份，以及后续第二场战斗重新获得身份。若两次身份分别属于两场战斗，且雷恩加尔每次均落单，远见面具本回合两次各加1；雷恩加尔异兽猎手基础战力6，最终为8。若只是同一场战斗重复获得身份，相关触发每场战斗只检查一次。",
+    "required_evidence": [
+      {"kind": "Rule", "code": "323.2.a", "contains": ["没有被指定", "获得与其 控制者 相同"], "href": "/zh/pages/70baf3b6bfd82c9c/#zh-70baf3b6bfd82c9c-e06f5de51bef"},
+      {"kind": "Rule", "code": "466.2.c.2", "contains": ["未令战场进入争夺状态", "防守方"], "href": "/zh/pages/70baf3b6bfd82c9c/#zh-70baf3b6bfd82c9c-691b0c9c7531"},
+      {"kind": "Rule", "code": "466.2.c.3.a", "contains": ["在此之后", "清理步骤", "身份"], "href": "/zh/pages/70baf3b6bfd82c9c/#zh-70baf3b6bfd82c9c-db5867cd7e99"},
+      {"kind": "Rule", "code": "468.5.d", "contains": ["建立控制权", "征服"], "href": "/zh/pages/70baf3b6bfd82c9c/#zh-70baf3b6bfd82c9c-f76380377fd0"},
+      {"kind": "Rule", "code": "468.6", "contains": ["确立控制", "结算链"], "href": "/zh/pages/70baf3b6bfd82c9c/#zh-70baf3b6bfd82c9c-e37f2e09d73b"},
+      {"kind": "Rule", "code": "468.7.a", "contains": ["移除所有", "进攻方与防守方身份"], "href": "/zh/pages/70baf3b6bfd82c9c/#zh-70baf3b6bfd82c9c-065cecbef413"},
+      {"kind": "Rule", "code": "383.4.e.2.a", "contains": ["每场战斗只会检查一次"], "href": "/zh/pages/70baf3b6bfd82c9c/#zh-70baf3b6bfd82c9c-a628f4cab472"},
+      {"kind": "Rule", "code": "383.4.f.2.a", "contains": ["每场战斗只会检查一次"], "href": "/zh/pages/70baf3b6bfd82c9c/#zh-70baf3b6bfd82c9c-2e7f7ed09c6c"},
+      {"kind": "Rule", "code": "740.2.a", "contains": ["没有其他友方单位", "落单"], "href": "/zh/pages/70baf3b6bfd82c9c/#zh-70baf3b6bfd82c9c-6a607208dea8"}
+    ]
+  }
+]

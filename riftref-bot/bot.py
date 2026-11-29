@@ -1,0 +1,844 @@
+import asyncio
+import contextvars
+import difflib
+import io
+import json
+import os
+import re
+import shutil
+import time
+import urllib.request
+import uuid
+
+from interaction_log import AsyncInteractionLog, utc_now
+
+import card_listing
+import nonebot
+import schedule_board
+from fastapi.responses import JSONResponse
+from nonebot.adapters.onebot.v11 import Adapter, Message, MessageEvent, MessageSegment
+
+from referee import (ModelAnswer, ModelErrorAnswer, ModelFailure, Referee, model_failure_fields,
+                     model_failure_message, split_reply)
+from referee import REPLY_DEADLINE
+
+nonebot.init(host="127.0.0.1", port=8080)
+nonebot.get_driver().register_adapter(Adapter)
+referee = Referee()
+matcher = nonebot.on_message(priority=10, block=False)
+pending = {}
+card_listings = {}
+MODEL_TOTAL_TIMEOUT = 600
+model_gate = asyncio.Semaphore(2)
+model_deadline = contextvars.ContextVar("model_deadline", default=None)
+interaction = contextvars.ContextVar("interaction", default=None)
+interaction_log = AsyncInteractionLog()
+X_OUTBOX = os.environ.get("X_OUTBOX_DIR") or "/home/ubuntu/riftref-bot/x-outbox"
+X_OUTBOX_HEARTBEAT = "x-heartbeat.json"
+OUTBOX_INTERVAL = 5
+OUTBOX_MAX_ATTEMPTS = 3
+outbox_task = None
+outbox_stop = None
+
+
+def log_event(event, **fields):
+    try:
+        state = interaction.get()
+        if state is not None:
+            interaction_log.emit({"event": event, "interaction_id": state["interaction_id"],
+                                  "timestamp": utc_now().isoformat().replace("+00:00", "Z"), **fields})
+    except Exception:
+        pass
+
+
+def set_interaction(**fields):
+    try:
+        state = interaction.get()
+        if state is not None:
+            state.update(fields)
+    except Exception:
+        pass
+
+
+def clear_choice(key):
+    pending.pop(key, None)
+    card_listings.pop(key, None)
+
+
+def set_pending(key, value):
+    card_listings.pop(key, None)
+    pending[key] = value
+
+
+def message_parts(message):
+    if isinstance(message, str):
+        return message, []
+    text, images = [], []
+    for segment in message:
+        data = segment.data
+        if segment.type == "text":
+            text.append(str(data.get("text", "")))
+        elif segment.type == "image":
+            value = data.get("file") or data.get("url")
+            images.append(value if isinstance(value, str) and value.startswith(("https://", "http://")) else "[image]")
+    return "".join(text), images
+
+
+async def send_logged(message, *, unconfirmed_on_error=False):
+    state = interaction.get()
+    if state is None:
+        return await matcher.send(message)
+    try:
+        state["sequence"] += 1
+        sequence = state["sequence"]
+        text, images = message_parts(message)
+    except Exception:
+        sequence, text, images = None, "[message unavailable]", []
+    try:
+        result = await matcher.send(message)
+    except BaseException as error:
+        uncertain = unconfirmed_on_error or isinstance(error, asyncio.CancelledError)
+        if uncertain:
+            set_interaction(result="send_unconfirmed")
+        log_event("send", sequence=sequence, text=text, images=images,
+                  status="unconfirmed" if uncertain else "failed", error_type=type(error).__name__)
+        raise
+    message_id = result.get("message_id") if isinstance(result, dict) else None
+    log_event("send", sequence=sequence, text=text, images=images,
+              status="sent" if message_id is not None else "unconfirmed", message_id=message_id)
+    return result
+
+
+async def run_model_work(function, *args):
+    loop = asyncio.get_running_loop()
+    deadline = model_deadline.get()
+    if deadline is None:
+        deadline = loop.time() + MODEL_TOTAL_TIMEOUT
+    if model_gate.locked():
+        await send_logged("当前规则问题较多，正在排队，请稍等。")
+    await asyncio.wait_for(model_gate.acquire(), timeout=max(0, deadline - loop.time()))
+    try:
+        task = asyncio.create_task(asyncio.to_thread(function, *args))
+    except BaseException:
+        model_gate.release()
+        raise
+
+    def finished(result):
+        model_gate.release()
+        if not result.cancelled():
+            result.exception()
+
+    task.add_done_callback(finished)
+    return await asyncio.wait_for(asyncio.shield(task), timeout=max(0, deadline - loop.time()))
+
+
+async def resolve_candidates(text, name, candidates):
+    unique = {}
+    for card in candidates:
+        unique.setdefault((card["name"].casefold(), card.get("englishName", "").casefold()), card)
+    choices = list(unique.values())
+    if not 1 < len(choices) <= 20:
+        return None
+    number = await run_model_work(referee.resolve_card_from_context, text, name, choices)
+    if number is None or not 0 <= number < len(choices):
+        return None
+    model_role = getattr(number, "model_role", "primary")
+    if model_role != "primary":
+        set_interaction(model_role=model_role)
+    card = choices[number]
+    replacement = (card.get("englishName") or card["name"]) if name.isascii() else card["name"]
+    await send_logged(f"根据上下文，将“{name}”理解为「{card['name']} / {card.get('englishName', '')}」。")
+    return text.replace(name, replacement, 1)
+
+
+@nonebot.get_driver().server_app.get("/monitor/health")
+async def monitor_health():
+    try:
+        bots = nonebot.get_bots()
+        statuses = await asyncio.gather(*(asyncio.wait_for(bot.get_status(), timeout=5) for bot in bots.values()))
+        if statuses and all(status.get("online") is True for status in statuses):
+            return JSONResponse({"status": "ok"})
+    except Exception:
+        pass
+    return JSONResponse({"status": "unavailable"}, status_code=503)
+
+
+def begin_interaction(event, raw_text, processing_type):
+    try:
+        group_id = getattr(event, "group_id", None)
+        state = {"interaction_id": uuid.uuid4().hex, "sequence": 0, "started": time.monotonic(),
+                 "chat_type": "group" if group_id is not None else "private", "group_id": group_id,
+                 "user_id": getattr(event, "user_id", None), "message_id": getattr(event, "message_id", None),
+                 "raw_text": raw_text, "effective_text": raw_text, "processing_type": processing_type,
+                 "result": "answered"}
+        interaction.set(state)
+        log_event("start", **{key: state[key] for key in ("chat_type", "group_id", "user_id", "message_id", "raw_text")})
+    except Exception:
+        pass
+
+
+@matcher.handle()
+async def handle(event: MessageEvent):
+    token = model_deadline.set(asyncio.get_running_loop().time() + MODEL_TOTAL_TIMEOUT)
+    reply_token = REPLY_DEADLINE.set(time.monotonic() + MODEL_TOTAL_TIMEOUT)
+    interaction_token = interaction.set(None)
+    try:
+        await handle_message(event)
+    except TimeoutError:
+        set_interaction(result="timeout")
+        await send_logged("本次规则查询等待时间过长，已超时。请稍后重新提问。")
+    except Exception as error:
+        set_interaction(result="exception", error_type=type(error).__name__)
+        raise
+    finally:
+        try:
+            state = interaction.get()
+            if state is not None:
+                fields = {k: v for k, v in state.items() if k not in ("interaction_id", "sequence", "started")}
+                fields["duration_ms"] = round((time.monotonic() - state["started"]) * 1000)
+                log_event("finish", **fields)
+        except Exception:
+            pass
+        interaction.reset(interaction_token)
+        model_deadline.reset(token)
+        REPLY_DEADLINE.reset(reply_token)
+
+
+async def handle_message(event: MessageEvent):
+    if str(event.user_id) == str(getattr(event, "self_id", "")):
+        return
+    raw_text = event.get_plaintext()
+    text = raw_text.strip()
+    now = time.monotonic()
+    for expired in [key for key, value in pending.items() if value[0] <= now]:
+        clear_choice(expired)
+    for expired in [key for key, value in card_listings.items()
+                    if value["sent_at"] + card_listing.LISTING_TTL_SECONDS <= now]:
+        card_listings.pop(expired, None)
+    key = (getattr(event, "group_id", None), event.user_id)
+    choice = pending.get(key)
+    named_choice = None
+    if choice and choice[1] == "question_card":
+        named_choice = next((i for i, card in enumerate(choice[3], 1)
+                             if text.casefold() in {
+                                 str(card.get("name", "")).casefold(),
+                                 str(card.get("englishName", "")).casefold(),
+                                 str(card.get("publicCode", "")).casefold(),
+                             } and text), None)
+    if choice and (re.fullmatch(r"[0-9]+", text) or named_choice is not None):
+        number = int(text) if named_choice is None else named_choice
+        _, choice_type, payload, options = choice
+        begin_interaction(event, raw_text, "choice")
+        selection = {"choice_type": choice_type, "number": number,
+                     "original_question": payload[0] if choice_type == "question_card" else None,
+                     "original_query": payload if choice_type == "rule" else None}
+        if 1 <= number <= len(options):
+            selected = options[number - 1]
+            selection["selected"] = {k: selected.get(k) for k in ("id", "name", "englishName", "publicCode", "code", "title") if selected.get(k)}
+        set_interaction(selection=selection)
+        if not 1 <= number <= len(options):
+            set_interaction(result="invalid_choice")
+            if choice_type == "card":
+                await send_logged(f"编号无效，请回复 1 到 {len(options)} 之间的数字，或回复 翻页 页码。")
+            else:
+                await send_logged(f"编号无效，请回复 1 到 {len(options)} 之间的数字。")
+            return
+        clear_choice(key)
+        if choice_type == "card":
+            set_interaction(effective_text=options[number - 1].get("name", text))
+            response = await asyncio.to_thread(referee.render_card, options[number - 1], payload)
+            await send_card(*response)
+            return
+        if choice_type == "rule":
+            set_interaction(effective_text=payload)
+            answer = referee.source(options[number - 1])
+            for part in split_reply(answer):
+                await send_logged(part)
+            return
+        question, name = payload
+        replacement = (options[number - 1].get("englishName") or options[number - 1]["name"]) if name.isascii() else options[number - 1]["name"]
+        single = referee.single_character_card_candidates(question) if len(name) == 1 else None
+        if single and single[0] == name:
+            start = single[2]
+            text = question[:start] + replacement + question[start + len(name):]
+        else:
+            text = question.replace(name, replacement, 1)
+    else:
+        schedule_page = schedule_board.match_command(text)
+        if schedule_page is not None:
+            begin_interaction(event, raw_text, "schedule")
+            schedule_reply = await asyncio.to_thread(schedule_board.render_reply, schedule_page)
+            await send_logged(schedule_reply)
+            return
+        page_match = re.fullmatch(r"(?:翻页\s*([0-9]{1,3})?|下一页)", text)
+        if page_match:
+            listing_choice = pending.get(key)
+            listing = card_listings.get(key)
+            if listing is None or listing_choice is None or listing_choice[1] != "card":
+                card_listings.pop(key, None)
+                if not event.is_tome():
+                    return
+                begin_interaction(event, raw_text, "message")
+                await send_logged("没有可翻页的候选列表（可能已过期），请重新发送 查卡 卡名。")
+                return
+            begin_interaction(event, raw_text, "page")
+            _, _, language, options = listing_choice
+            pages = card_listing.page_count(len(options))
+            if page_match.group(1) is None:
+                page = listing.get("page", 1) + 1
+                if page > pages:
+                    await send_logged(f"已经是最后一页（共 {pages} 页），回复 翻页 1 回到第一页。")
+                    return
+            else:
+                page = int(page_match.group(1))
+                if page < 1 or page > pages:
+                    await send_logged(f"页码无效，共 {pages} 页，请回复 翻页 1 到 翻页 {pages}。")
+                    return
+            await send_listing(key, language, options, page)
+            return
+        if not event.is_tome():
+            return
+        if getattr(event, "group_id", None) is not None and getattr(event, "reply", None):
+            reply_sender = event.reply.sender.user_id
+            if str(reply_sender) == str(event.self_id):
+                segments = event.original_message
+                reply_index = next((i for i, segment in enumerate(segments)
+                                    if segment.type == "reply"), -1)
+                if not any(segment.type == "at" and str(segment.data.get("qq")) == str(event.self_id)
+                           and i != reply_index + 1 for i, segment in enumerate(segments)):
+                    return
+    if interaction.get() is None:
+        begin_interaction(event, raw_text, "message")
+    if not text:
+        text = "帮助"
+    reply = getattr(event, "reply", None)
+    if reply and getattr(reply, "message", None):
+        reply_msg = reply.message
+        quoted = reply_msg.extract_plain_text() if hasattr(reply_msg, "extract_plain_text") else str(reply_msg)
+        quoted = quoted.strip()
+        if quoted and quoted not in text:
+            text = f"{quoted}\n{text}".strip()
+    set_interaction(effective_text=text)
+    card_match = re.match(r"^\s*查卡\s*(.*?)\s*$", text)
+    if card_match:
+        if interaction.get() and interaction.get().get("processing_type") != "choice":
+            set_interaction(processing_type="card")
+        query = card_match.group(1)
+        language, card_query, cards = await asyncio.to_thread(referee.card_candidates, query)
+        suggestion = referee.homophone_card_candidates(card_query) if card_query and not cards else None
+        note = ""
+        candidates = []
+        if suggestion:
+            candidates = list(suggestion[1])
+            note = "没有找到匹配卡牌，可能是同音错字，请确认："
+            set_interaction(result="needs_confirmation")
+        elif len(cards) > 1:
+            candidates = list(cards)
+            set_interaction(result="needs_confirmation")
+        if candidates:
+            found = len(candidates)
+            if found > card_listing.MAX_CANDIDATES:
+                overflow = f"（共 {found} 个匹配，仅列出前 50 个，可输入更完整的卡名或编号）"
+                note = note + "\n" + overflow if note else overflow
+            options = candidates[:card_listing.MAX_CANDIDATES]
+            set_pending(key, (time.monotonic() + card_listing.LISTING_TTL_SECONDS,
+                              "card", language, options))
+            await send_listing(key, language, options, 1, note)
+            return
+        clear_choice(key)
+        responses = await asyncio.to_thread(referee.card_responses, query)
+        for description, images in responses:
+            await send_card(description, images)
+        return
+    rule_match = re.match(r"^\s*搜索(?:\s+(.+?)\s*)?$", text)
+    query = (rule_match.group(1) or "") if rule_match else None
+    if query is not None:
+        if interaction.get() and interaction.get().get("processing_type") != "choice":
+            set_interaction(processing_type="rule_search")
+        if not query:
+            await send_logged("请输入规则关键词或编号，例如：搜索 打出、搜索 103.2。")
+            return
+        message, rules = await asyncio.to_thread(referee.rule_choices, query)
+        if rules:
+            set_pending(key, (time.monotonic() + 120, "rule", query, rules))
+            set_interaction(result="needs_confirmation")
+        else:
+            clear_choice(key)
+        await send_logged(message)
+        return
+    is_question = text not in ("帮助", "怎么用") and not re.match(r"^(?:FAQ|勘误)(?![\u4e00-\u9fff])", text, re.I)
+    if interaction.get() and interaction.get().get("processing_type") != "choice":
+        set_interaction(processing_type="question" if is_question else ("help" if text in ("帮助", "怎么用") else "lookup"))
+    if is_question:
+        await send_logged("收到，正在确认问题范围并查阅资料，请稍等。")
+        in_scope = await run_model_work(referee.classify_question, text, True)
+        if isinstance(in_scope, ModelFailure):
+            set_interaction(result="model_unavailable", **model_failure_fields(in_scope))
+            await send_logged("暂时无法确认问题范围：" + model_failure_message(in_scope))
+            return
+        if isinstance(in_scope, tuple):
+            in_scope, model_role = in_scope
+            if model_role != "primary":
+                set_interaction(model_role=model_role)
+        if in_scope is None:
+            set_interaction(result="model_unavailable")
+            await send_logged("暂时无法确认问题范围，请稍后重试。")
+            return
+        if not in_scope:
+            set_interaction(result="out_of_scope")
+            await send_logged("我只回答符文战场的规则、卡牌、FAQ、勘误和相关裁定问题。")
+            return
+        card_names = []
+        for match in re.finditer(r"<<\s*([^<>]{1,100}?)\s*>>|《\s*([^《》]{1,100}?)\s*》", text):
+            card_names.append(((match.group(1) or match.group(2)).strip(), True))
+        ignored_starters = {
+            "a", "an", "the", "i", "if", "my", "we", "you", "he", "she", "it",
+            "what", "when", "where", "who", "why", "how", "does", "is", "are",
+            "can", "could", "would", "should", "do", "did", "has", "have",
+        }
+        for match in re.finditer(
+            r"\b[A-Z][A-Za-z'-]*(?:\s+[A-Z][A-Za-z'-]*){1,5}\b",
+            text,
+        ):
+            name = match.group(0).strip()
+            if name.split()[0].casefold() not in ignored_starters:
+                card_names.append((name, False))
+        seen_names = set()
+        for name, explicit in card_names:
+            if name.casefold() in seen_names:
+                continue
+            seen_names.add(name.casefold())
+            if name in referee.single_character_bases:
+                continue
+            if name.casefold() in referee.card_by_name or any(
+                known.rstrip("!！?？。．").casefold() == name.casefold()
+                for known in referee.known_card_names
+            ):
+                continue
+            homophone = referee.homophone_card_candidates(name)
+            if homophone:
+                candidates = homophone[1][:20]
+                set_pending(key, (time.monotonic() + 120, "question_card", (text, name), candidates))
+                set_interaction(result="needs_confirmation", effective_text=text)
+                choices = "\n".join(f"{i}. {card['name']} / {card.get('englishName', '')} [{card.get('publicCode', '')}]"
+                                    for i, card in enumerate(candidates, 1))
+                await send_logged(f"没有找到卡牌“{name}”，可能是同音错字，请确认：\n{choices}\n回复编号或完整卡名继续回答（两分钟内有效）。")
+                return
+            aliases = difflib.get_close_matches(
+                name.casefold(), referee.card_by_name.keys(), n=len(referee.card_by_name), cutoff=0.65
+            )
+            if not explicit and (not aliases or difflib.SequenceMatcher(
+                None, name.casefold(), aliases[0]
+            ).ratio() < 0.7):
+                continue
+            candidates = []
+            for alias in aliases:
+                card = referee.card_by_name[alias]
+                if all(card["id"] != candidate["id"] for candidate in candidates):
+                    candidates.append(card)
+            canonical_names = {card.get("englishName", "").casefold() or card["name"].casefold()
+                               for card in candidates}
+            if len(canonical_names) == 1 and difflib.SequenceMatcher(
+                None, name.casefold(), aliases[0]
+            ).ratio() >= 0.9:
+                card = candidates[0]
+                replacement = (card.get("englishName") or card["name"]) if name.isascii() else card["name"]
+                text = text.replace(name, replacement, 1)
+                continue
+            if candidates:
+                resolved = await resolve_candidates(text, name, candidates)
+                if resolved is not None:
+                    text = resolved
+                    continue
+                candidates = candidates[:3]
+                set_pending(key, (time.monotonic() + 120, "question_card", (text, name), candidates))
+                set_interaction(result="needs_confirmation", effective_text=text)
+                choices = "\n".join(f"{i}. {card['name']} / {card.get('englishName', '')} [{card.get('publicCode', '')}]"
+                                    for i, card in enumerate(candidates, 1))
+                await send_logged(f"没有找到卡牌“{name}”，你是否想问：\n{choices}\n回复编号确认（两分钟内有效），或重新提问并提供正确卡名。")
+            else:
+                clear_choice(key)
+                await send_logged(f"没有找到卡牌“{name}”，请核对卡名或提供卡牌编号后重新提问。")
+            return
+        homophone = referee.homophone_card_candidates(text, embedded=True)
+        if homophone:
+            name, candidates = homophone
+            candidates = candidates[:20]
+            set_pending(key, (time.monotonic() + 120, "question_card", (text, name), candidates))
+            set_interaction(result="needs_confirmation", effective_text=text)
+            choices = "\n".join(f"{i}. {card['name']} / {card.get('englishName', '')} [{card.get('publicCode', '')}]"
+                                for i, card in enumerate(candidates, 1))
+            await send_logged(f"“{name}”可能是同音错字，请确认卡牌：\n{choices}\n回复编号或完整卡名继续回答（两分钟内有效）。")
+            return
+        ambiguous = referee.ambiguous_card_candidates(text)
+        resolved_names = set()
+        while ambiguous:
+            name, candidates = ambiguous
+            if name in resolved_names:
+                break
+            resolved_names.add(name)
+            if len(name) == 1:
+                break
+            resolved = await resolve_candidates(text, name, candidates)
+            if resolved is None:
+                break
+            text = resolved
+            ambiguous = referee.ambiguous_card_candidates(text)
+        if ambiguous:
+            candidates = candidates[:20]
+            set_pending(key, (time.monotonic() + 120, "question_card", (text, name), candidates))
+            set_interaction(result="needs_confirmation", effective_text=text)
+            choices = "\n".join(f"{i}. {card['name']} / {card.get('englishName', '')} [{card.get('publicCode', '')}]"
+                                for i, card in enumerate(candidates, 1))
+            await send_logged(f"“{name}”可能指多张卡牌，请确认：\n{choices}\n回复编号或完整卡名继续回答（两分钟内有效）。")
+            return
+        clear_choice(key)
+    set_interaction(effective_text=text)
+    answer = None
+    if is_question:
+        bridge_url = os.environ.get("JUDGE_BRIDGE_URL", "http://127.0.0.1:8092/v1/judge").strip()
+        if bridge_url:
+            def _call_bridge(q_text):
+                req = urllib.request.Request(
+                    bridge_url,
+                    data=json.dumps({"question": q_text}).encode("utf-8"),
+                    headers={"Content-Type": "application/json", "Accept": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=180) as resp:
+                    payload = json.load(resp)
+                t = payload.get("text")
+                return ModelAnswer(t, "primary", "shared-judge") if isinstance(t, str) and t.strip() else None
+            try:
+                answer = await asyncio.to_thread(_call_bridge, text)
+            except Exception as bridge_err:
+                nonebot.logger.warning(f"shared judge bridge unavailable ({type(bridge_err).__name__}), falling back to local referee")
+    if answer is None:
+        answer = await (run_model_work(referee.answer, text) if is_question
+                        else asyncio.to_thread(referee.answer, text))
+    if isinstance(answer, ModelErrorAnswer):
+        failure = answer.failure
+        set_interaction(result="model_unavailable", **model_failure_fields(failure))
+    elif isinstance(answer, ModelAnswer) and answer.model_role != "primary":
+        set_interaction(model_role=answer.model_role)
+    elif answer and ("大模型尚未配置" in answer or "大模型服务暂时不可用" in answer
+                     or "大模型地址必须使用 HTTPS" in answer or "知识库检索服务暂时不可用" in answer):
+        set_interaction(result="model_unavailable")
+    if answer:
+        for index, part in enumerate(split_reply(answer)):
+            if is_question and index == 0 and getattr(event, "group_id", None) is not None:
+                await send_logged(Message(MessageSegment.at(str(event.user_id))) + MessageSegment.text("\n" + part))
+            else:
+                await send_logged(part)
+
+
+def upright_image(url):
+    from PIL import Image
+    request = urllib.request.Request(url, headers={"User-Agent": "riftref-bot"})
+    with urllib.request.urlopen(request, timeout=20) as response:
+        image = Image.open(io.BytesIO(response.read()))
+    if image.height <= image.width:
+        return None
+    out = io.BytesIO()
+    image.rotate(90, expand=True).save(out, "PNG")
+    return out.getvalue()
+
+
+async def image_segment(url):
+    url, _, flag = url.partition("#")
+    if flag == "rotate":
+        try:
+            data = await asyncio.to_thread(upright_image, url)
+        except Exception:
+            data = None
+        if data:
+            return MessageSegment.image(data)
+    return MessageSegment.image(url)
+
+
+async def send_card(description, images):
+    body, separator, link = description.rpartition("\n更多信息: ")
+    header, effect_separator, effects = (body if separator else description).partition("\n效果文本：\n")
+    message = Message(MessageSegment.text(header))
+    for url in images:
+        message += await image_segment(url)
+    if effect_separator:
+        message += MessageSegment.text("\n效果文本：\n" + effects)
+    if separator:
+        message += MessageSegment.text("\n更多信息: " + link)
+    try:
+        await send_logged(message, unconfirmed_on_error=True)
+    except Exception:
+        nonebot.logger.warning("Card image send result was not confirmed; skipping fallback to avoid duplicate card replies")
+
+
+async def build_mosaic(numbered_cards, language):
+    try:
+        primary, fallback = ("英文", "中文") if language == "英文" else ("中文", "英文")
+        prepared = []
+        for number, card in numbered_cards:
+            images = referee.images_for(card, primary) or referee.images_for(card, fallback)
+            thumb, rotate = card_listing.thumbnail_url(images[0]) if images else (None, False)
+            prepared.append((number, thumb, rotate))
+
+        async def download(thumb):
+            if not thumb:
+                return None
+            try:
+                return await asyncio.wait_for(
+                    asyncio.to_thread(card_listing.fetch_thumbnail, thumb, timeout=8),
+                    timeout=8,
+                )
+            except Exception:
+                return None
+
+        tasks = [asyncio.ensure_future(download(thumb)) for _, thumb, _ in prepared]
+        images = []
+        if tasks:
+            done, unfinished = await asyncio.wait(tasks, timeout=10)
+            for task in unfinished:
+                task.cancel()
+            for task in tasks:
+                if task not in done or task.cancelled():
+                    images.append(None)
+                    continue
+                try:
+                    images.append(task.result())
+                except Exception:
+                    images.append(None)
+        entries = [(number, data, rotate)
+                   for (number, _, rotate), data in zip(prepared, images)]
+        return await asyncio.to_thread(card_listing.compose_mosaic, entries)
+    except Exception:
+        return None
+
+
+async def send_listing(key, language, options, page, note=""):
+    head, hint = card_listing.listing_text(options, page, language, note)
+    mosaic = await build_mosaic(card_listing.page_slice(options, page), language)
+    message = Message(MessageSegment.text(head))
+    if mosaic:
+        message += MessageSegment.image(mosaic)
+    message += MessageSegment.text("\n" + hint)
+    previous = card_listings.get(key)
+    try:
+        result = await send_logged(message, unconfirmed_on_error=True)
+    except Exception:
+        nonebot.logger.warning("Card listing send result was not confirmed; skipping retry to avoid duplicate listings")
+        return False
+    now = time.monotonic()
+    card_listings[key] = {
+        "page": page,
+        "message_id": result.get("message_id") if isinstance(result, dict) else None,
+        "sent_at": now,
+    }
+    current = pending.get(key)
+    if current and current[1] == "card":
+        pending[key] = (now + card_listing.LISTING_TTL_SECONDS, "card", current[2], current[3])
+    if page > 1 and previous and previous.get("message_id") is not None:
+        if now - previous.get("sent_at", now) < card_listing.RECALL_WINDOW_SECONDS:
+            await recall_listing(previous["message_id"])
+    return True
+
+
+async def recall_listing(message_id):
+    try:
+        await recall_message(message_id)
+    except Exception as error:
+        log_event("recall", status="failed", message_id=message_id, error_type=type(error).__name__)
+        return False
+    log_event("recall", status="recalled", message_id=message_id)
+    return True
+
+
+async def recall_message(message_id):
+    await asyncio.wait_for(nonebot.get_bot().delete_msg(message_id=message_id), timeout=5)
+
+
+def _outbox_attempts_file(directory, name):
+    return os.path.join(directory, ".attempts", name + ".json")
+
+
+def _outbox_attempts(directory, name):
+    try:
+        with open(_outbox_attempts_file(directory, name), encoding="utf-8") as handle:
+            return int(json.load(handle).get("attempts", 0))
+    except (OSError, ValueError, TypeError, AttributeError):
+        return 0
+
+
+def _outbox_set_attempts(directory, name, attempts):
+    path = _outbox_attempts_file(directory, name)
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump({"attempts": attempts}, handle)
+    except OSError:
+        pass
+
+
+def _outbox_clear_attempts(directory, name):
+    try:
+        os.unlink(_outbox_attempts_file(directory, name))
+    except OSError:
+        pass
+
+
+def _outbox_move(directory, subdirectory, path):
+    target_directory = os.path.join(directory, subdirectory)
+    os.makedirs(target_directory, exist_ok=True)
+    shutil.move(path, os.path.join(target_directory, os.path.basename(path)))
+
+
+def _outbox_image_path(directory, name, item):
+    candidate = item.get("image") if isinstance(item, dict) else None
+    if not isinstance(candidate, str) or not candidate:
+        candidate = os.path.join(directory, os.path.splitext(name)[0] + ".jpg")
+    elif not os.path.isabs(candidate):
+        candidate = os.path.join(directory, candidate)
+    if os.path.isfile(candidate):
+        return candidate
+    fallback = os.path.join(directory, os.path.splitext(name)[0] + ".jpg")
+    return fallback if os.path.isfile(fallback) else None
+
+
+def _outbox_archive(directory, subdirectory, path, item):
+    try:
+        _outbox_move(directory, subdirectory, path)
+    except OSError:
+        nonebot.logger.warning(f"x outbox could not archive item: {os.path.basename(path)}")
+    image = _outbox_image_path(directory, os.path.basename(path), item)
+    if image:
+        try:
+            _outbox_move(directory, subdirectory, image)
+        except OSError:
+            nonebot.logger.warning(f"x outbox could not archive image: {os.path.basename(image)}")
+
+
+async def send_outbox_once(bot, directory):
+    directory = os.fspath(directory)
+    try:
+        names = sorted(os.listdir(directory))
+    except OSError:
+        return 0
+    sent = 0
+    for name in names:
+        if not name.endswith(".json") or name == os.path.basename(X_OUTBOX_HEARTBEAT):
+            continue
+        path = os.path.join(directory, name)
+        if not os.path.isfile(path):
+            continue
+        if os.path.exists(os.path.join(directory, "sent", name)):
+            # A restart between sending and archiving must not resend the item.
+            try:
+                os.unlink(path)
+                image = os.path.join(directory, os.path.splitext(name)[0] + ".jpg")
+                if os.path.isfile(image):
+                    os.unlink(image)
+            except OSError:
+                pass
+            continue
+        try:
+            with open(path, encoding="utf-8") as handle:
+                item = json.load(handle)
+        except (OSError, ValueError):
+            _outbox_archive(directory, "failed", path, None)
+            _outbox_clear_attempts(directory, name)
+            continue
+        group_id = item.get("group_id") if isinstance(item, dict) else None
+        text = item.get("text") if isinstance(item, dict) else None
+        try:
+            valid_group = not isinstance(group_id, bool) and int(group_id) > 0
+        except (TypeError, ValueError):
+            valid_group = False
+        if not valid_group or not isinstance(text, str) or not text.strip():
+            _outbox_archive(directory, "failed", path, item)
+            _outbox_clear_attempts(directory, name)
+            continue
+        source_url = item.get("source_url")
+        if not isinstance(source_url, str):
+            source_url = ""
+        image = _outbox_image_path(directory, name, item)
+        image_data = None
+        if image:
+            try:
+                with open(image, "rb") as handle:
+                    image_data = handle.read()
+            except OSError:
+                image_data = None
+        try:
+            if image_data:
+                message = Message(MessageSegment.image(image_data))
+                message += MessageSegment.text("\n" + text + "\n" + source_url)
+            else:
+                message = Message(MessageSegment.text(text + "\n" + source_url))
+            await bot.send_group_msg(group_id=int(group_id), message=message)
+        except Exception:
+            attempts = _outbox_attempts(directory, name) + 1
+            if attempts >= OUTBOX_MAX_ATTEMPTS:
+                _outbox_archive(directory, "failed", path, item)
+                _outbox_clear_attempts(directory, name)
+                nonebot.logger.warning(f"x outbox item failed after {attempts} attempts: {name}")
+            else:
+                _outbox_set_attempts(directory, name, attempts)
+                nonebot.logger.warning(f"x outbox item send attempt {attempts} failed: {name}")
+            continue
+        _outbox_archive(directory, "sent", path, item)
+        _outbox_clear_attempts(directory, name)
+        sent += 1
+    return sent
+
+
+async def _outbox_loop():
+    while outbox_stop is not None and not outbox_stop.is_set():
+        try:
+            for bot in list(nonebot.get_bots().values()):
+                try:
+                    await send_outbox_once(bot, X_OUTBOX)
+                except Exception:
+                    nonebot.logger.warning("x outbox send cycle failed")
+        except Exception:
+            nonebot.logger.warning("x outbox loop failed")
+        try:
+            await asyncio.wait_for(outbox_stop.wait(), timeout=OUTBOX_INTERVAL)
+        except asyncio.TimeoutError:
+            pass
+
+
+@nonebot.get_driver().on_startup
+async def start_outbox_sender():
+    global outbox_task, outbox_stop
+    if outbox_task is not None and not outbox_task.done():
+        return
+    outbox_stop = asyncio.Event()
+    outbox_task = asyncio.create_task(_outbox_loop())
+    nonebot.logger.info(f"x outbox sender started: {X_OUTBOX}")
+
+
+@nonebot.get_driver().on_shutdown
+async def stop_outbox_sender():
+    global outbox_task, outbox_stop
+    event, task = outbox_stop, outbox_task
+    if event is not None:
+        event.set()
+    if task is not None:
+        try:
+            await asyncio.wait_for(task, timeout=5)
+        except (asyncio.TimeoutError, asyncio.CancelledError):
+            task.cancel()
+        except Exception:
+            pass
+    outbox_task = None
+    outbox_stop = None
+
+
+class _HealthAccessFilter:
+    def filter(self, record):
+        msg = record.getMessage()
+        return '"/monitor/health' not in msg and 'GET /monitor/health ' not in msg
+
+
+if __name__ == "__main__":
+    import logging
+    logging.getLogger("uvicorn.access").addFilter(_HealthAccessFilter())
+    nonebot.run()

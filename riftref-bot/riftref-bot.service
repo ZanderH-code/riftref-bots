@@ -1,0 +1,17 @@
+[Unit]
+Description=RiftRef QQ referee bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=riftadmin
+WorkingDirectory=/home/riftadmin/riftref-bot
+EnvironmentFile=/home/riftadmin/riftref-bot/bot.env
+ExecStart=/home/riftadmin/riftref-bot/.venv/bin/python /home/riftadmin/riftref-bot/bot.py
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

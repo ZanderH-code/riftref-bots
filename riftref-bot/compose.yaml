@@ -1,0 +1,12 @@
+services:
+  napcat:
+    image: mlikiowa/napcat-docker@sha256:b101b8968cc31ae428ec0f8e117386e4ced7773b2d8226ed9f7ddfcec55f1b7e
+    network_mode: host
+    restart: unless-stopped
+    env_file:
+      - /home/ubuntu/.config/riftref/napcat-login.env
+    environment:
+      TZ: UTC
+    volumes:
+      - ./napcat/config:/app/napcat/config
+      - ./napcat/qq:/app/.config/QQ

@@ -1,0 +1,41 @@
+{
+  "panels": [
+    {
+      "scope": "group",
+      "target_type": "all",
+      "panel": {
+        "remark": "riftref-group-global",
+        "items": [
+          {"type": "command", "name": "帮助", "desc": "查看使用帮助"},
+          {"type": "command", "name": "查卡", "desc": "输入卡名或卡号"},
+          {"type": "command", "name": "搜索", "desc": "输入关键词或规则编号"},
+          {"type": "command", "name": "中文", "desc": "查卡后2分钟内切中文"},
+          {"type": "command", "name": "英文", "desc": "查卡后2分钟内切英文"}
+        ]
+      }
+    },
+    {
+      "scope": "c2c",
+      "target_type": "all",
+      "panel": {
+        "remark": "riftref-c2c-global",
+        "items": [
+          {"type": "command", "name": "帮助", "desc": "查看使用帮助"},
+          {"type": "command", "name": "查卡", "desc": "输入卡名或卡号"},
+          {"type": "command", "name": "搜索", "desc": "输入关键词或规则编号"},
+          {"type": "command", "name": "中文", "desc": "查卡后2分钟内切中文"},
+          {"type": "command", "name": "英文", "desc": "查卡后2分钟内切英文"}
+        ]
+      }
+    }
+  ],
+  "menu": {
+    "items": [
+      {"type": "send_message", "name": "帮助", "send_message": "帮助"},
+      {"type": "send_message", "name": "查卡", "send_message": "查卡 "},
+      {"type": "send_message", "name": "搜索", "send_message": "搜索 "},
+      {"type": "send_message", "name": "中文", "send_message": "中文"},
+      {"type": "send_message", "name": "英文", "send_message": "英文"}
+    ]
+  }
+}

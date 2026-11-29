@@ -1,0 +1,14 @@
+{
+  "en": {
+    "riftbound-core-rules-2026-07-16": { "kind": "core_rules" },
+    "riftbound-tournament-rules-2026-07-16": { "kind": "tournament_rules" },
+    "riftbound-core-rules-2026-10-09": { "kind": "core_rules", "supersedes": "riftbound-core-rules-2026-07-16" },
+    "riftbound-tournament-rules-2026-10-09": { "kind": "tournament_rules", "supersedes": "riftbound-tournament-rules-2026-07-16" }
+  },
+  "zh-CN": {
+    "8ca508b27dc2aca7": { "kind": "core_rules" },
+    "f759b083fff93b62": { "kind": "tournament_rules" },
+    "70baf3b6bfd82c9c": { "kind": "core_rules", "effectiveAt": "2026-10-16", "supersedes": "8ca508b27dc2aca7" },
+    "3150446d5dde495f": { "kind": "tournament_rules", "effectiveAt": "2026-10-16", "supersedes": "f759b083fff93b62" }
+  }
+}

@@ -1,0 +1,13 @@
+[Unit]
+Description=Report RiftRef bot and QQ health to external monitoring
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=riftadmin
+WorkingDirectory=/home/riftadmin/riftref-bot
+EnvironmentFile=/home/riftadmin/riftref-bot/monitor.env
+StateDirectory=riftref-monitor
+ExecStart=/home/riftadmin/riftref-bot/.venv/bin/python /home/riftadmin/riftref-bot/monitor.py
+NoNewPrivileges=true
+PrivateTmp=true

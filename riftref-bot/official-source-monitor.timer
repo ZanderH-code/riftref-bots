@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily official Riftbound source check
+
+[Timer]
+OnCalendar=*-*-* 02:17:00 UTC
+Persistent=true
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

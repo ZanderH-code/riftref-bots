@@ -1,0 +1,355 @@
+[
+ {
+  "id": "graves-ahri-legend",
+  "question": "男枪进攻阿狸的战场，男枪效果和阿狸头的结算顺序是怎样的",
+  "human_verified_answer": "阿狸头（九尾妖狐）先结算，然后才是格雷福斯",
+  "human_status": "verified_by_user",
+  "draft_expectation": "应检索格雷福斯和九尾妖狐的具体卡面、勘误及适用规则。结算顺序和最终伤害的预期裁定尚需人工确认。",
+  "required_evidence": [
+   {
+    "kind": "Card",
+    "contains": [
+     "敌方单位进攻",
+     "不得低于1"
+    ],
+    "href": "/zh/cards/?card=ogn-255-298"
+   },
+   {
+    "kind": "Card",
+    "contains": [
+     "进攻或防守",
+     "等同于我战力"
+    ],
+    "href": "/zh/cards/?card=rad-085-167"
+   }
+  ]
+ },
+ {
+  "id": "hidden-kennen-source",
+  "question": "翻出待命的黄凯南眩晕对手单位，对手反应罡风凯南，还会眩晕吗？",
+  "human_verified_answer": "不会（不再眩晕）",
+  "human_status": "verified_by_user",
+  "draft_expectation": "需要核对凯南的具体卡面与罡风的作用。若符合规则 811.1.d.3.a 的条件，且效果结算时来源已不在场，则无法引用其打出前所在战场的信息，发生目标指定失效。最终卡牌裁定待确认。",
+  "required_evidence": [
+   {
+    "kind": "Rule",
+    "code": "811.1.d.3.a",
+    "contains": [
+     "合法目标",
+     "目标指定失效"
+    ],
+    "href": "/zh/pages/70baf3b6bfd82c9c/#zh-70baf3b6bfd82c9c-9fa54ae75cf6"
+   }
+  ]
+ },
+ {
+  "id": "hidden-unit-source",
+  "question": "翻出待命牌祸心陌客回手对手单位，对手反应罡风他，还能回手吗？",
+  "human_verified_answer": "不能（不能回手）",
+  "human_status": "verified_by_user",
+  "draft_expectation": "需要核对祸心陌客的具体卡面与罡风的作用。若符合规则 811.1.d.3.a 的条件，且效果结算时来源已不在场，则无法引用其打出前所在战场的信息，发生目标指定失效。最终卡牌裁定待确认。",
+  "required_evidence": [
+   {
+    "kind": "Rule",
+    "code": "811.1.d.3.a",
+    "contains": [
+     "合法目标",
+     "目标指定失效"
+    ],
+    "href": "/zh/pages/70baf3b6bfd82c9c/#zh-70baf3b6bfd82c9c-9fa54ae75cf6"
+   }
+  ]
+ },
+ {
+  "id": "unperformable-effects",
+  "question": "当我使用了一张卡牌，但其所有效果都无法执行，我是否成功打出了它？",
+  "human_verified_answer": "单位当然可以打出（所有效果无法执行，卡牌仍算打出）",
+  "human_status": "verified_by_user",
+  "draft_expectation": "根据起源系列裁判 FAQ，无法实现的指示被忽略；若所有指示均无法实现，卡牌仍可被打出并完成结算，但不会产生效果。应核对是否有与具体情境相关的现行规则或勘误。",
+  "required_evidence": [
+   {
+    "kind": "FAQ",
+    "contains": [
+     "所有效果都无法执行",
+     "仍可被打出"
+    ],
+    "href": "/zh/faq/0298feca5fbe1744/#zh-0298feca5fbe1744-86e10fe65d42"
+   }
+  ]
+ },
+ {
+  "id": "draw-scenarios",
+  "question": "什么情况下会出现平局？",
+  "human_verified_answer": null,
+  "human_status": "criterion_only",
+  "draft_expectation": "不能只列一种情况或混淆单局与整场比赛。赛事规则 408.2.b 涉及额外回合后的比分，410.1 涉及一局对局结束前的协议平局；应继续检查其他适用规则。",
+  "required_evidence": [
+   {
+    "kind": "Rule",
+    "code": "408.2.b",
+    "contains": [
+     "额外回合",
+     "平局"
+    ],
+    "href": "/zh/pages/3150446d5dde495f/#zh-3150446d5dde495f-c4e2e4a43516"
+   },
+   {
+    "kind": "Rule",
+    "code": "410.1",
+    "contains": [
+     "协议",
+     "平局"
+    ],
+    "href": "/zh/pages/3150446d5dde495f/#zh-3150446d5dde495f-e632ac3454e7"
+   }
+  ],
+  "human_criterion": "无固定标准答案：言之有理即可，关键是多举证（列出多种平局情形并引用对应规则条文，如 408.2.b、410.1 及其他适用规则），不能只列一种或混淆单局与整场比赛"
+ },
+ {
+  "id": "damage-cleanup",
+  "question": "护驾、灵魂折镜和电能震荡如何结算？",
+  "human_verified_answer": "护驾打出的时候需要在盖牌的战场有控制权",
+  "human_status": "verified_by_user",
+  "draft_expectation": "先确认三张卡的卡面和勘误，再依实际伤害与战力判断。若涉及致命伤害及清理，应核对规则 142.4.b 和 323.4；本题缺少完整场景，不能据此断言具体结果。",
+  "required_evidence": [
+   {
+    "kind": "Rule",
+    "code": "142.4.b",
+    "contains": [
+     "致命伤害",
+     "非零"
+    ],
+    "href": "/zh/pages/70baf3b6bfd82c9c/#zh-70baf3b6bfd82c9c-65c722f0e4b5"
+   },
+   {
+    "kind": "Rule",
+    "code": "323.4",
+    "contains": [
+     "致命伤害",
+     "废牌堆"
+    ],
+    "href": "/zh/pages/70baf3b6bfd82c9c/#zh-70baf3b6bfd82c9c-54a02137c71a"
+   }
+  ]
+ },
+ {
+  "id": "conquer-response-two-combats",
+  "question": "A玩家7战力单位进攻B玩家控制的有一个迅捷蟹的祖安地沟，B玩家有一个远见面具，A玩家征服成功触发祖安地沟时，B玩家响应打出橙狮子狗到战场，最后橙狮子狗是多少战力？",
+  "human_verified_answer": "8战力",
+  "human_status": "verified_by_user",
+  "draft_expectation": "不要假定征服触发时战斗已经结束。追踪征服触发链结算、响应单位进入仍在进行的战斗并获得身份、战斗结束时移除身份，以及后续第二场战斗重新获得身份。若两次身份分别属于两场战斗，且雷恩加尔每次均落单，远见面具本回合两次各加1；雷恩加尔异兽猎手基础战力6，最终为8。若只是同一场战斗重复获得身份，相关触发每场战斗只检查一次。",
+  "required_evidence": [
+   {
+    "kind": "Rule",
+    "code": "323.2.a",
+    "contains": [
+     "没有被指定",
+     "获得与其 控制者 相同"
+    ],
+    "href": "/zh/pages/70baf3b6bfd82c9c/#zh-70baf3b6bfd82c9c-e06f5de51bef"
+   },
+   {
+    "kind": "Rule",
+    "code": "466.2.c.2",
+    "contains": [
+     "未令战场进入争夺状态",
+     "防守方"
+    ],
+    "href": "/zh/pages/70baf3b6bfd82c9c/#zh-70baf3b6bfd82c9c-691b0c9c7531"
+   },
+   {
+    "kind": "Rule",
+    "code": "466.2.c.3.a",
+    "contains": [
+     "在此之后",
+     "清理步骤",
+     "身份"
+    ],
+    "href": "/zh/pages/70baf3b6bfd82c9c/#zh-70baf3b6bfd82c9c-db5867cd7e99"
+   },
+   {
+    "kind": "Rule",
+    "code": "468.5.d",
+    "contains": [
+     "建立控制权",
+     "征服"
+    ],
+    "href": "/zh/pages/70baf3b6bfd82c9c/#zh-70baf3b6bfd82c9c-f76380377fd0"
+   },
+   {
+    "kind": "Rule",
+    "code": "468.6",
+    "contains": [
+     "确立控制",
+     "结算链"
+    ],
+    "href": "/zh/pages/70baf3b6bfd82c9c/#zh-70baf3b6bfd82c9c-e37f2e09d73b"
+   },
+   {
+    "kind": "Rule",
+    "code": "468.7.a",
+    "contains": [
+     "移除所有",
+     "进攻方与防守方身份"
+    ],
+    "href": "/zh/pages/70baf3b6bfd82c9c/#zh-70baf3b6bfd82c9c-065cecbef413"
+   },
+   {
+    "kind": "Rule",
+    "code": "383.4.e.2.a",
+    "contains": [
+     "每场战斗只会检查一次"
+    ],
+    "href": "/zh/pages/70baf3b6bfd82c9c/#zh-70baf3b6bfd82c9c-a628f4cab472"
+   },
+   {
+    "kind": "Rule",
+    "code": "383.4.f.2.a",
+    "contains": [
+     "每场战斗只会检查一次"
+    ],
+    "href": "/zh/pages/70baf3b6bfd82c9c/#zh-70baf3b6bfd82c9c-2e7f7ed09c6c"
+   },
+   {
+    "kind": "Rule",
+    "code": "740.2.a",
+    "contains": [
+     "没有其他友方单位",
+     "落单"
+    ],
+    "href": "/zh/pages/70baf3b6bfd82c9c/#zh-70baf3b6bfd82c9c-6a607208dea8"
+   }
+  ]
+ },
+ {
+  "id": "movement-hidden-open-closed-control",
+  "question": "我的天角牧者在战场上，战场待命一个控潮者，对手用魅惑把我的天角牧者魅惑去基地，我可以在天角牧者移动之后，再翻开控潮者把天角牧者移动回战场吗？",
+  "human_verified_answer": "可以",
+  "human_status": "verified_by_user",
+  "draft_expectation": "在待命已到下回合、战场原由己方控制且没有其他限制的条件下，牧者移动触发抽牌并加入结算链；闭环时空战场不会仅因此失去控制权，可在获得优先行动权时打出待命控潮者。其勘误后的打出技能可选择另一位置受你控制的牧者，并按效果顺序将二者交换位置。若结算链清空而战场仍无己方单位且无战斗或法术对决例外，开环清理会导致失去战场及待命牌。完整时序与其他限制仍需人工审核。",
+  "required_evidence": [
+   {
+    "kind": "Card",
+    "contains": [
+     "每当我移动",
+     "抽一张牌"
+    ],
+    "href": "/zh/cards/?card=sfd-048-221"
+   },
+   {
+    "kind": "Card",
+    "contains": [
+     "待命",
+     "移动"
+    ],
+    "href": "/zh/cards/?card=ogn-199-298"
+   },
+   {
+    "kind": "Errata",
+    "contains": [
+     "其他位置",
+     "移动"
+    ],
+    "href": "/zh/errata/3c47ca0c5a5e66f4/#zh-3c47ca0c5a5e66f4-bc4d482724bd"
+   },
+   {
+    "kind": "Rule",
+    "code": "331.1",
+    "contains": [
+     "结算链",
+     "闭环"
+    ],
+    "href": "/zh/pages/70baf3b6bfd82c9c/#zh-70baf3b6bfd82c9c-ad24d2014a19"
+   },
+   {
+    "kind": "Rule",
+    "code": "323.5",
+    "contains": [
+     "开环状态",
+     "失去该战场的控制权"
+    ],
+    "href": "/zh/pages/70baf3b6bfd82c9c/#zh-70baf3b6bfd82c9c-afbf594816de"
+   },
+   {
+    "kind": "Rule",
+    "code": "323.6.a",
+    "contains": [
+     "待命卡牌",
+     "废牌堆"
+    ],
+    "href": "/zh/pages/70baf3b6bfd82c9c/#zh-70baf3b6bfd82c9c-5aec9e53ec1f"
+   },
+   {
+    "kind": "Rule",
+    "code": "811.1.d.3",
+    "contains": [
+     "控潮者",
+     "另一处位置"
+    ],
+    "href": "/zh/pages/70baf3b6bfd82c9c/#zh-70baf3b6bfd82c9c-0a74e646f99d"
+   }
+  ]
+ },
+ {
+  "id": "hwei-embedded-rune-response",
+  "question": "彗移动后触发效果丢弃一张装备牌，我能响应他的活跃符文效果，通过横置符文提取费用吗？",
+  "human_verified_answer": "可以",
+  "human_status": "verified_by_user",
+  "draft_expectation": "适用时先说明官方FAQ：弃牌的每个符合类型分别产生内嵌式触发并加入结算链；若兼具单位与装备类型，两项都会触发。拥有优先行动权时可使用反应获得资源技能；获得资源技能也可在需要支付资源时使用并立即结算。须区分活跃符文效果结算前后，不能在符文变为活跃前横置原本休眠的符文。未消耗法力在每名玩家主阶段开始和回合结束时随符文池清空。具体符文原状态和其他效果未给出，最终裁定待人工审核。",
+  "required_evidence": [
+   {
+    "kind": "FAQ",
+    "contains": [
+     "散装机械魄罗",
+     "两个触发效果",
+     "结算链"
+    ],
+    "href": "/zh/faq/301fb5e473bf6d7f/#zh-301fb5e473bf6d7f-6a8bc4409ada"
+   },
+   {
+    "kind": "Rule",
+    "code": "388.1.b",
+    "contains": [
+     "内嵌式触发",
+     "结算链"
+    ],
+    "href": "/zh/pages/70baf3b6bfd82c9c/#zh-70baf3b6bfd82c9c-e707cc3d8783"
+   },
+   {
+    "kind": "Rule",
+    "code": "164.2.a",
+    "contains": [
+     "反应",
+     "获得"
+    ],
+    "href": "/zh/pages/70baf3b6bfd82c9c/#zh-70baf3b6bfd82c9c-b69c30264cf4"
+   },
+   {
+    "kind": "Rule",
+    "code": "430.3",
+    "contains": [
+     "支付资源",
+     "反应"
+    ],
+    "href": "/zh/pages/70baf3b6bfd82c9c/#zh-70baf3b6bfd82c9c-7b269dc176e3"
+   }
+  ]
+ },
+ {
+  "id": "continuous-instructions-no-response",
+  "question": "一个结算项目的效果是抽一张牌，然后弃置一张手牌，可以在抽牌和弃牌之间响应吗？",
+  "human_verified_answer": "不能",
+  "human_status": "verified_by_user",
+  "draft_expectation": "不能在同一个结算项目的连续指示之间插入普通响应；规则340.1要求完整执行其游戏效果。若效果另产生内嵌式触发，须依据其文本与388条另行判断，不能一概而论。最终裁定待人工审核。",
+  "required_evidence": [
+   {
+    "kind": "Rule",
+    "code": "340.1",
+    "contains": [
+     "完整执行其游戏效果"
+    ],
+    "href": "/zh/pages/70baf3b6bfd82c9c/#zh-70baf3b6bfd82c9c-331df960864f"
+   }
+  ]
+ }
+]

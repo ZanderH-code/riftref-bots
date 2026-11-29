@@ -1,0 +1,170 @@
+"""Configuration for the X account monitor.
+
+The API key is read from the environment first and only then from the JSON
+file.  It is kept in a ``repr=False`` dataclass field and is never included in
+error messages or logs.  ``interval_seconds`` outside 60..3600 is clamped (not
+rejected), so a bad interval can never spin the service or stall it forever.
+"""
+
+import json
+import os
+from dataclasses import dataclass, field
+
+DEFAULT_CONFIG_PATH = "/home/ubuntu/riftref-bot/x-monitor.json"
+DEFAULT_KEY_FILE = "~/.config/riftref-x/twitterapi.key"
+MIN_INTERVAL_SECONDS = 60
+MAX_INTERVAL_SECONDS = 3600
+DEFAULT_INTERVAL_SECONDS = 300
+DISCOVERY_METHODS = ("search", "last_tweets")
+DEFAULT_DISCOVERY = "search"
+DEFAULT_RSS_FALLBACK = True
+DEFAULT_RSS_BASE_URL = "https://fxtwitter.com"
+
+
+class ConfigError(Exception):
+    """Raised for invalid monitor configuration; never contains secrets."""
+
+
+@dataclass(frozen=True)
+class Account:
+    screen_name: str
+    user_id: str = ""
+    group_id: int = 0
+    include_replies: bool = False
+    include_retweets: bool = False
+    lang: str = "en"
+
+
+@dataclass(frozen=True)
+class Config:
+    interval_seconds: int = DEFAULT_INTERVAL_SECONDS
+    chromium_path: str = ""
+    translate: bool = True
+    accounts: tuple[Account, ...] = ()
+    discovery: str = DEFAULT_DISCOVERY
+    api_key: str = field(default="", repr=False)
+    rss_fallback: bool = DEFAULT_RSS_FALLBACK
+    rss_base_url: str = DEFAULT_RSS_BASE_URL
+
+    @property
+    def key_present(self):
+        return bool(self.api_key)
+
+
+def _interval(value):
+    if value is None:
+        return DEFAULT_INTERVAL_SECONDS
+    if isinstance(value, bool):
+        raise ConfigError("interval_seconds must be an integer")
+    try:
+        seconds = int(value)
+    except (TypeError, ValueError):
+        raise ConfigError("interval_seconds must be an integer") from None
+    return max(MIN_INTERVAL_SECONDS, min(MAX_INTERVAL_SECONDS, seconds))
+
+
+def _discovery(value):
+    if value is None:
+        return DEFAULT_DISCOVERY
+    if not isinstance(value, str) or value.strip().lower() not in DISCOVERY_METHODS:
+        raise ConfigError("discovery must be one of: %s" % ", ".join(DISCOVERY_METHODS))
+    return value.strip().lower()
+
+
+def _rss_base_url(value):
+    if value is None:
+        return DEFAULT_RSS_BASE_URL
+    if not isinstance(value, str):
+        raise ConfigError("rss_base_url must be a string")
+    value = value.strip().rstrip("/")
+    if not value.startswith(("http://", "https://")):
+        raise ConfigError("rss_base_url must start with http:// or https://")
+    return value
+
+
+def _account(raw, index):
+    if not isinstance(raw, dict):
+        raise ConfigError("account %d must be an object" % index)
+    screen_name = raw.get("screen_name")
+    if not isinstance(screen_name, str) or not screen_name.strip():
+        raise ConfigError("account %d needs a non-empty screen_name" % index)
+    group_id = raw.get("group_id")
+    if isinstance(group_id, bool) or not isinstance(group_id, int) or group_id <= 0:
+        raise ConfigError("account %s needs an integer group_id > 0" % screen_name.strip())
+    user_id = raw.get("user_id", "")
+    if isinstance(user_id, int) and not isinstance(user_id, bool):
+        user_id = str(user_id)
+    if not isinstance(user_id, str):
+        user_id = ""
+    lang = raw.get("lang", "en")
+    if not isinstance(lang, str) or not lang.strip():
+        lang = "en"
+    return Account(
+        screen_name=screen_name.strip(),
+        user_id=user_id,
+        group_id=group_id,
+        include_replies=bool(raw.get("include_replies", False)),
+        include_retweets=bool(raw.get("include_retweets", False)),
+        lang=lang.strip(),
+    )
+
+
+def _key_from_file(path):
+    if not isinstance(path, str) or not path.strip():
+        return ""
+    try:
+        with open(os.path.expanduser(path.strip()), encoding="utf-8") as handle:
+            return handle.read().strip()
+    except OSError:
+        return ""
+
+
+def load_config(path=None):
+    path = path or os.environ.get("X_MONITOR_CONFIG") or DEFAULT_CONFIG_PATH
+    try:
+        with open(path, encoding="utf-8") as handle:
+            raw = json.load(handle)
+    except FileNotFoundError:
+        raise ConfigError("config file not found: %s" % path) from None
+    except OSError as error:
+        raise ConfigError("cannot read config file: %s (%s)" % (path, type(error).__name__)) from None
+    except ValueError:
+        raise ConfigError("config file is not valid JSON: %s" % path) from None
+    if not isinstance(raw, dict):
+        raise ConfigError("config root must be an object: %s" % path)
+
+    interval = _interval(raw.get("interval_seconds"))
+    chromium_path = raw.get("chromium_path", "")
+    if not isinstance(chromium_path, str):
+        chromium_path = ""
+    translate = bool(raw.get("translate", True))
+    discovery = _discovery(raw.get("discovery"))
+    rss_fallback = bool(raw.get("rss_fallback", DEFAULT_RSS_FALLBACK))
+    rss_base_url = _rss_base_url(raw.get("rss_base_url"))
+
+    accounts_raw = raw.get("accounts", [])
+    if not isinstance(accounts_raw, list):
+        raise ConfigError("accounts must be a list")
+    accounts = []
+    seen = set()
+    for index, item in enumerate(accounts_raw):
+        account = _account(item, index)
+        key = account.screen_name.casefold()
+        if key in seen:
+            raise ConfigError("duplicate screen_name: %s" % account.screen_name)
+        seen.add(key)
+        accounts.append(account)
+
+    env_key = os.environ.get("TWITTERAPI_IO_API_KEY", "").strip()
+    file_key = raw.get("twitterapi_io_key", "")
+    if not isinstance(file_key, str):
+        file_key = ""
+    key_path = raw.get("twitterapi_io_key_file")
+    if not isinstance(key_path, str) or not key_path.strip():
+        key_path = DEFAULT_KEY_FILE
+    named_key = _key_from_file(key_path)
+    api_key = env_key or named_key or file_key.strip()
+
+    return Config(interval_seconds=interval, chromium_path=chromium_path, translate=translate,
+                  accounts=tuple(accounts), discovery=discovery, api_key=api_key,
+                  rss_fallback=rss_fallback, rss_base_url=rss_base_url)

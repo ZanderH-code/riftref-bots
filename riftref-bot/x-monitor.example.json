@@ -1,0 +1,17 @@
+{
+  "interval_seconds": 900,
+  "chromium_path": "",
+  "twitterapi_io_key": "",
+  "twitterapi_io_key_file": "~/.config/riftref-x/twitterapi.key",
+  "translate": true,
+  "accounts": [
+    {
+      "screen_name": "playriftbound",
+      "user_id": "1895617218647388160",
+      "group_id": 123456789,
+      "include_replies": false,
+      "include_retweets": false,
+      "lang": "en"
+    }
+  ]
+}

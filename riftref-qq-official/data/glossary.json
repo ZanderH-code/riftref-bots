@@ -1,0 +1,1612 @@
+{
+  "急速": {
+    "terms": [
+      "accelerate",
+      "805.1"
+    ],
+    "source": "卡面对照"
+  },
+  "迅捷": {
+    "terms": [
+      "action",
+      "806.1"
+    ],
+    "source": "卡面对照"
+  },
+  "强攻": {
+    "terms": [
+      "assault",
+      "807.1"
+    ],
+    "source": "卡面对照"
+  },
+  "绝念": {
+    "terms": [
+      "deathknell",
+      "808.1.c",
+      "808.1.d"
+    ],
+    "source": "卡面对照"
+  },
+  "法盾": {
+    "terms": [
+      "deflect",
+      "809.1"
+    ],
+    "source": "卡面对照"
+  },
+  "游走": {
+    "terms": [
+      "ganking",
+      "810.1"
+    ],
+    "source": "卡面对照"
+  },
+  "待命": {
+    "terms": [
+      "hidden",
+      "811.1.b"
+    ],
+    "source": "卡面对照"
+  },
+  "鼓舞": {
+    "terms": [
+      "legion",
+      "812.1"
+    ],
+    "source": "卡面对照"
+  },
+  "反应": {
+    "terms": [
+      "reaction",
+      "813.1"
+    ],
+    "source": "卡面对照"
+  },
+  "坚守": {
+    "terms": [
+      "shield",
+      "814.1.c",
+      "814.2"
+    ],
+    "source": "卡面对照"
+  },
+  "壁垒": {
+    "terms": [
+      "tank",
+      "815.1.b"
+    ],
+    "source": "卡面对照"
+  },
+  "瞬息": {
+    "terms": [
+      "temporary",
+      "816.1"
+    ],
+    "source": "卡面对照"
+  },
+  "预知": {
+    "terms": [
+      "vision",
+      "817.1"
+    ],
+    "source": "卡面对照"
+  },
+  "装配": {
+    "terms": [
+      "equip",
+      "818.1",
+      "435.1"
+    ],
+    "source": "卡面对照"
+  },
+  "灵便": {
+    "terms": [
+      "quick-draw",
+      "819.1"
+    ],
+    "source": "卡面对照"
+  },
+  "回响": {
+    "terms": [
+      "repeat",
+      "820.1"
+    ],
+    "source": "卡面对照"
+  },
+  "百炼": {
+    "terms": [
+      "weaponmaster",
+      "821.1"
+    ],
+    "source": "卡面对照"
+  },
+  "伏击": {
+    "terms": [
+      "ambush",
+      "822.1"
+    ],
+    "source": "卡面对照"
+  },
+  "狩猎": {
+    "terms": [
+      "hunt",
+      "823.1"
+    ],
+    "source": "卡面对照"
+  },
+  "等级": {
+    "terms": [
+      "level",
+      "824.1"
+    ],
+    "source": "卡面对照"
+  },
+  "唯我": {
+    "terms": [
+      "unique",
+      "825.1"
+    ],
+    "source": "卡面对照"
+  },
+  "后排": {
+    "terms": [
+      "backline",
+      "826.1"
+    ],
+    "source": "卡面对照"
+  },
+  "强化": {
+    "terms": [
+      "empower",
+      "827.1"
+    ],
+    "source": "卡面对照"
+  },
+  "已强化": {
+    "terms": [
+      "empowered",
+      "828.1"
+    ],
+    "source": "卡面对照"
+  },
+  "流转": {
+    "terms": [
+      "flow",
+      "829.1"
+    ],
+    "source": "卡面对照"
+  },
+  "部署": {
+    "terms": [
+      "deploy",
+      "830.1"
+    ],
+    "source": "卡面对照"
+  },
+  "缴械": {
+    "terms": [
+      "disarm",
+      "831.1"
+    ],
+    "source": "卡面对照"
+  },
+  "亮出": {
+    "terms": [
+      "show off",
+      "832.1"
+    ],
+    "source": "卡面对照"
+  },
+  "眩晕": {
+    "terms": [
+      "stun",
+      "424.1"
+    ],
+    "source": "卡面对照"
+  },
+  "增益": {
+    "terms": [
+      "buff",
+      "427.1"
+    ],
+    "source": "卡面对照"
+  },
+  "坦克": {
+    "terms": [
+      "tank",
+      "815.1.b"
+    ],
+    "source": "非官方译名"
+  },
+  "肉盾": {
+    "terms": [
+      "tank",
+      "815.1.b"
+    ],
+    "source": "非官方译名"
+  },
+  "坦克关键词": {
+    "terms": [
+      "tank",
+      "815.1.b"
+    ],
+    "source": "非官方译名"
+  },
+  "护盾": {
+    "terms": [
+      "shield",
+      "814.1.c",
+      "814.2"
+    ],
+    "source": "非官方译名"
+  },
+  "盾牌": {
+    "terms": [
+      "shield",
+      "814.1.c",
+      "814.2"
+    ],
+    "source": "非官方译名"
+  },
+  "盾": {
+    "terms": [
+      "shield",
+      "814.1.c",
+      "814.2"
+    ],
+    "source": "非官方译名"
+  },
+  "亡语": {
+    "terms": [
+      "deathknell",
+      "808.1.c",
+      "808.1.d"
+    ],
+    "source": "非官方译名"
+  },
+  "死亡触发": {
+    "terms": [
+      "deathknell",
+      "808.1.c",
+      "808.1.d"
+    ],
+    "source": "非官方译名"
+  },
+  "隐藏牌": {
+    "terms": [
+      "hidden",
+      "811.1.b"
+    ],
+    "source": "非官方译名"
+  },
+  "隐藏": {
+    "terms": [
+      "hidden",
+      "811.1.b"
+    ],
+    "source": "非官方译名"
+  },
+  "伏牌": {
+    "terms": [
+      "hidden",
+      "811.1.b"
+    ],
+    "source": "非官方译名"
+  },
+  "盖牌": {
+    "terms": [
+      "hidden",
+      "811.1.b"
+    ],
+    "source": "非官方译名"
+  },
+  "加速": {
+    "terms": [
+      "accelerate",
+      "805.1"
+    ],
+    "source": "非官方译名"
+  },
+  "突袭": {
+    "terms": [
+      "assault",
+      "807.1"
+    ],
+    "source": "非官方译名"
+  },
+  "偏斜": {
+    "terms": [
+      "deflect",
+      "809.1"
+    ],
+    "source": "非官方译名"
+  },
+  "偏转": {
+    "terms": [
+      "deflect",
+      "809.1"
+    ],
+    "source": "非官方译名"
+  },
+  "军团": {
+    "terms": [
+      "legion",
+      "812.1"
+    ],
+    "source": "非官方译名"
+  },
+  "反击": {
+    "terms": [
+      "reaction",
+      "813.1"
+    ],
+    "source": "非官方译名"
+  },
+  "响应": {
+    "terms": [
+      "reaction",
+      "813.1"
+    ],
+    "source": "非官方译名"
+  },
+  "反制时机": {
+    "terms": [
+      "reaction",
+      "813.1"
+    ],
+    "source": "非官方译名"
+  },
+  "临时": {
+    "terms": [
+      "temporary",
+      "816.1"
+    ],
+    "source": "非官方译名"
+  },
+  "视野": {
+    "terms": [
+      "vision",
+      "817.1"
+    ],
+    "source": "非官方译名"
+  },
+  "行动": {
+    "terms": [
+      "action",
+      "806.1"
+    ],
+    "source": "非官方译名"
+  },
+  "贴装备": {
+    "terms": [
+      "equip",
+      "818.1",
+      "435.1"
+    ],
+    "source": "非官方译名"
+  },
+  "装备怎么贴": {
+    "terms": [
+      "equip",
+      "818.1",
+      "435.1"
+    ],
+    "source": "非官方译名"
+  },
+  "装备附着": {
+    "terms": [
+      "equip",
+      "818.1",
+      "435.1"
+    ],
+    "source": "非官方译名"
+  },
+  "装备到单位": {
+    "terms": [
+      "equip",
+      "818.1",
+      "435.1"
+    ],
+    "source": "非官方译名"
+  },
+  "附着": {
+    "terms": [
+      "attach",
+      "435.1",
+      "818.1"
+    ],
+    "source": "非官方译名"
+  },
+  "贴附": {
+    "terms": [
+      "attach",
+      "435.1",
+      "818.1"
+    ],
+    "source": "非官方译名"
+  },
+  "装备": {
+    "terms": [
+      "attach",
+      "435.1",
+      "818.1"
+    ],
+    "source": "非官方译名"
+  },
+  "脱附": {
+    "terms": [
+      "detach",
+      "436.1"
+    ],
+    "source": "非官方译名"
+  },
+  "卸下": {
+    "terms": [
+      "detach",
+      "436.1"
+    ],
+    "source": "非官方译名"
+  },
+  "解除附着": {
+    "terms": [
+      "detach",
+      "436.1"
+    ],
+    "source": "非官方译名"
+  },
+  "召回": {
+    "terms": [
+      "recall",
+      "457"
+    ],
+    "source": "非官方译名"
+  },
+  "返回基地": {
+    "terms": [
+      "recall",
+      "457"
+    ],
+    "source": "非官方译名"
+  },
+  "回收": {
+    "terms": [
+      "recycle",
+      "417.1"
+    ],
+    "source": "非官方译名"
+  },
+  "放回牌底": {
+    "terms": [
+      "recycle",
+      "417.1"
+    ],
+    "source": "非官方译名"
+  },
+  "战斗伤害": {
+    "terms": [
+      "combat damage",
+      "467.2.c",
+      "467.2.c.3"
+    ],
+    "source": "非官方译名"
+  },
+  "伤害分配": {
+    "terms": [
+      "combat damage",
+      "467.2.c",
+      "467.2.c.3"
+    ],
+    "source": "非官方译名"
+  },
+  "分配伤害": {
+    "terms": [
+      "combat damage",
+      "467.2.c",
+      "467.2.c.3"
+    ],
+    "source": "非官方译名"
+  },
+  "伤害怎么分配": {
+    "terms": [
+      "combat damage",
+      "467.2.c",
+      "467.2.c.3"
+    ],
+    "source": "非官方译名"
+  },
+  "分配": {
+    "terms": [
+      "assign",
+      "467.2.c"
+    ],
+    "source": "非官方译名"
+  },
+  "伤害": {
+    "terms": [
+      "damage",
+      "418.1"
+    ],
+    "source": "非官方译名"
+  },
+  "战斗": {
+    "terms": [
+      "combat",
+      "467.2"
+    ],
+    "source": "非官方译名"
+  },
+  "交战": {
+    "terms": [
+      "combat",
+      "467.2"
+    ],
+    "source": "非官方译名"
+  },
+  "传奇": {
+    "terms": [
+      "legend",
+      "174.2.b",
+      "174.3"
+    ],
+    "source": "非官方译名"
+  },
+  "英雄传奇": {
+    "terms": [
+      "legend",
+      "174.2.b",
+      "174.3"
+    ],
+    "source": "非官方译名"
+  },
+  "攻击": {
+    "terms": [
+      "attacker",
+      "combat",
+      "467.2.c"
+    ],
+    "source": "非官方译名"
+  },
+  "进攻": {
+    "terms": [
+      "attacker",
+      "combat",
+      "467.2.c"
+    ],
+    "source": "非官方译名"
+  },
+  "攻击者": {
+    "terms": [
+      "attacker",
+      "combat",
+      "467.2.c"
+    ],
+    "source": "非官方译名"
+  },
+  "防御": {
+    "terms": [
+      "defender",
+      "combat"
+    ],
+    "source": "非官方译名"
+  },
+  "防守": {
+    "terms": [
+      "defender",
+      "combat"
+    ],
+    "source": "非官方译名"
+  },
+  "防御者": {
+    "terms": [
+      "defender",
+      "combat"
+    ],
+    "source": "非官方译名"
+  },
+  "单位": {
+    "terms": [
+      "unit"
+    ],
+    "source": "非官方译名"
+  },
+  "随从": {
+    "terms": [
+      "unit"
+    ],
+    "source": "非官方译名"
+  },
+  "生物": {
+    "terms": [
+      "unit"
+    ],
+    "source": "非官方译名"
+  },
+  "英雄": {
+    "terms": [
+      "champion"
+    ],
+    "source": "非官方译名"
+  },
+  "冠军": {
+    "terms": [
+      "champion"
+    ],
+    "source": "非官方译名"
+  },
+  "战场": {
+    "terms": [
+      "battlefield"
+    ],
+    "source": "非官方译名"
+  },
+  "战区": {
+    "terms": [
+      "battlefield"
+    ],
+    "source": "非官方译名"
+  },
+  "基地": {
+    "terms": [
+      "base"
+    ],
+    "source": "非官方译名"
+  },
+  "大本营": {
+    "terms": [
+      "base"
+    ],
+    "source": "非官方译名"
+  },
+  "符文": {
+    "terms": [
+      "rune"
+    ],
+    "source": "非官方译名"
+  },
+  "符文牌": {
+    "terms": [
+      "rune"
+    ],
+    "source": "非官方译名"
+  },
+  "符文池": {
+    "terms": [
+      "rune pool"
+    ],
+    "source": "非官方译名"
+  },
+  "资源池": {
+    "terms": [
+      "rune pool"
+    ],
+    "source": "非官方译名"
+  },
+  "符文牌库": {
+    "terms": [
+      "rune deck"
+    ],
+    "source": "非官方译名"
+  },
+  "主牌库": {
+    "terms": [
+      "main deck"
+    ],
+    "source": "非官方译名"
+  },
+  "牌库": {
+    "terms": [
+      "main deck"
+    ],
+    "source": "非官方译名"
+  },
+  "弃牌堆": {
+    "terms": [
+      "trash"
+    ],
+    "source": "非官方译名"
+  },
+  "废牌堆": {
+    "terms": [
+      "trash"
+    ],
+    "source": "非官方译名"
+  },
+  "放逐区": {
+    "terms": [
+      "banish",
+      "428.1"
+    ],
+    "source": "非官方译名"
+  },
+  "放逐": {
+    "terms": [
+      "banish",
+      "428.1"
+    ],
+    "source": "非官方译名"
+  },
+  "手牌": {
+    "terms": [
+      "hand"
+    ],
+    "source": "非官方译名"
+  },
+  "手上": {
+    "terms": [
+      "hand"
+    ],
+    "source": "非官方译名"
+  },
+  "牌组": {
+    "terms": [
+      "deck"
+    ],
+    "source": "非官方译名"
+  },
+  "套牌": {
+    "terms": [
+      "deck"
+    ],
+    "source": "非官方译名"
+  },
+  "法术": {
+    "terms": [
+      "spell"
+    ],
+    "source": "非官方译名"
+  },
+  "魔法": {
+    "terms": [
+      "spell"
+    ],
+    "source": "非官方译名"
+  },
+  "装备牌": {
+    "terms": [
+      "gear"
+    ],
+    "source": "非官方译名"
+  },
+  "永久物": {
+    "terms": [
+      "permanent"
+    ],
+    "source": "非官方译名"
+  },
+  "永久牌": {
+    "terms": [
+      "permanent"
+    ],
+    "source": "非官方译名"
+  },
+  "衍生物": {
+    "terms": [
+      "token"
+    ],
+    "source": "非官方译名"
+  },
+  "令牌": {
+    "terms": [
+      "token"
+    ],
+    "source": "非官方译名"
+  },
+  "对象": {
+    "terms": [
+      "game object"
+    ],
+    "source": "非官方译名"
+  },
+  "对手": {
+    "terms": [
+      "opponent"
+    ],
+    "source": "非官方译名"
+  },
+  "敌人": {
+    "terms": [
+      "opponent"
+    ],
+    "source": "非官方译名"
+  },
+  "玩家": {
+    "terms": [
+      "player"
+    ],
+    "source": "非官方译名"
+  },
+  "控制者": {
+    "terms": [
+      "controller"
+    ],
+    "source": "非官方译名"
+  },
+  "操控者": {
+    "terms": [
+      "controller"
+    ],
+    "source": "非官方译名"
+  },
+  "拥有者": {
+    "terms": [
+      "owner"
+    ],
+    "source": "非官方译名"
+  },
+  "持有者": {
+    "terms": [
+      "owner"
+    ],
+    "source": "非官方译名"
+  },
+  "控制": {
+    "terms": [
+      "control"
+    ],
+    "source": "非官方译名"
+  },
+  "占领": {
+    "terms": [
+      "control"
+    ],
+    "source": "非官方译名"
+  },
+  "据守": {
+    "terms": [
+      "hold",
+      "471.2"
+    ],
+    "source": "非官方译名"
+  },
+  "驻守": {
+    "terms": [
+      "hold",
+      "471.2"
+    ],
+    "source": "非官方译名"
+  },
+  "征服": {
+    "terms": [
+      "conquer",
+      "471.1"
+    ],
+    "source": "非官方译名"
+  },
+  "夺取": {
+    "terms": [
+      "conquer",
+      "471.1"
+    ],
+    "source": "非官方译名"
+  },
+  "得分": {
+    "terms": [
+      "score"
+    ],
+    "source": "非官方译名"
+  },
+  "积分": {
+    "terms": [
+      "score"
+    ],
+    "source": "非官方译名"
+  },
+  "分数": {
+    "terms": [
+      "score"
+    ],
+    "source": "非官方译名"
+  },
+  "回合玩家": {
+    "terms": [
+      "turn player"
+    ],
+    "source": "非官方译名"
+  },
+  "回合结束": {
+    "terms": [
+      "end of turn"
+    ],
+    "source": "非官方译名"
+  },
+  "回合终止": {
+    "terms": [
+      "end of turn"
+    ],
+    "source": "非官方译名"
+  },
+  "本回合": {
+    "terms": [
+      "this turn"
+    ],
+    "source": "非官方译名"
+  },
+  "回合": {
+    "terms": [
+      "turn"
+    ],
+    "source": "非官方译名"
+  },
+  "阶段": {
+    "terms": [
+      "phase"
+    ],
+    "source": "非官方译名"
+  },
+  "步骤": {
+    "terms": [
+      "step"
+    ],
+    "source": "非官方译名"
+  },
+  "时机": {
+    "terms": [
+      "timing"
+    ],
+    "source": "非官方译名"
+  },
+  "时间点": {
+    "terms": [
+      "timing"
+    ],
+    "source": "非官方译名"
+  },
+  "中立状态": {
+    "terms": [
+      "neutral state"
+    ],
+    "source": "非官方译名"
+  },
+  "对决状态": {
+    "terms": [
+      "showdown state"
+    ],
+    "source": "非官方译名"
+  },
+  "对决": {
+    "terms": [
+      "showdown"
+    ],
+    "source": "非官方译名"
+  },
+  "连锁": {
+    "terms": [
+      "chain"
+    ],
+    "source": "非官方译名"
+  },
+  "连锁堆叠": {
+    "terms": [
+      "chain"
+    ],
+    "source": "非官方译名"
+  },
+  "结算": {
+    "terms": [
+      "resolve"
+    ],
+    "source": "非官方译名"
+  },
+  "结算效果": {
+    "terms": [
+      "resolve"
+    ],
+    "source": "非官方译名"
+  },
+  "效果": {
+    "terms": [
+      "effect"
+    ],
+    "source": "非官方译名"
+  },
+  "能力": {
+    "terms": [
+      "ability"
+    ],
+    "source": "非官方译名"
+  },
+  "技能": {
+    "terms": [
+      "ability"
+    ],
+    "source": "非官方译名"
+  },
+  "主动能力": {
+    "terms": [
+      "activated ability"
+    ],
+    "source": "非官方译名"
+  },
+  "起动能力": {
+    "terms": [
+      "activated ability"
+    ],
+    "source": "非官方译名"
+  },
+  "触发能力": {
+    "terms": [
+      "triggered ability"
+    ],
+    "source": "非官方译名"
+  },
+  "被动能力": {
+    "terms": [
+      "passive ability"
+    ],
+    "source": "非官方译名"
+  },
+  "触发": {
+    "terms": [
+      "trigger"
+    ],
+    "source": "非官方译名"
+  },
+  "触发时": {
+    "terms": [
+      "trigger"
+    ],
+    "source": "非官方译名"
+  },
+  "费用": {
+    "terms": [
+      "cost"
+    ],
+    "source": "非官方译名"
+  },
+  "成本": {
+    "terms": [
+      "cost"
+    ],
+    "source": "非官方译名"
+  },
+  "消耗": {
+    "terms": [
+      "cost"
+    ],
+    "source": "非官方译名"
+  },
+  "支付费用": {
+    "terms": [
+      "pay"
+    ],
+    "source": "非官方译名"
+  },
+  "支付": {
+    "terms": [
+      "pay"
+    ],
+    "source": "非官方译名"
+  },
+  "资源": {
+    "terms": [
+      "resource"
+    ],
+    "source": "非官方译名"
+  },
+  "能量": {
+    "terms": [
+      "resource"
+    ],
+    "source": "非官方译名"
+  },
+  "力量": {
+    "terms": [
+      "might"
+    ],
+    "source": "非官方译名"
+  },
+  "战力": {
+    "terms": [
+      "might"
+    ],
+    "source": "非官方译名"
+  },
+  "威力": {
+    "terms": [
+      "might"
+    ],
+    "source": "非官方译名"
+  },
+  "经验值": {
+    "terms": [
+      "xp"
+    ],
+    "source": "非官方译名"
+  },
+  "经验": {
+    "terms": [
+      "xp"
+    ],
+    "source": "非官方译名"
+  },
+  "计数物": {
+    "terms": [
+      "counter"
+    ],
+    "source": "非官方译名"
+  },
+  "指示物": {
+    "terms": [
+      "counter"
+    ],
+    "source": "非官方译名"
+  },
+  "目标": {
+    "terms": [
+      "target"
+    ],
+    "source": "非官方译名"
+  },
+  "指定目标": {
+    "terms": [
+      "target"
+    ],
+    "source": "非官方译名"
+  },
+  "抽牌": {
+    "terms": [
+      "draw",
+      "414.1"
+    ],
+    "source": "非官方译名"
+  },
+  "摸牌": {
+    "terms": [
+      "draw",
+      "414.1"
+    ],
+    "source": "非官方译名"
+  },
+  "弃牌": {
+    "terms": [
+      "discard",
+      "423.1"
+    ],
+    "source": "非官方译名"
+  },
+  "丢牌": {
+    "terms": [
+      "discard",
+      "423.1"
+    ],
+    "source": "非官方译名"
+  },
+  "打出": {
+    "terms": [
+      "play",
+      "420.1"
+    ],
+    "source": "非官方译名"
+  },
+  "使用牌": {
+    "terms": [
+      "play",
+      "420.1"
+    ],
+    "source": "非官方译名"
+  },
+  "横置": {
+    "terms": [
+      "exhaust",
+      "415.1"
+    ],
+    "source": "非官方译名"
+  },
+  "休眠": {
+    "terms": [
+      "exhaust",
+      "415.1"
+    ],
+    "source": "非官方译名"
+  },
+  "耗尽": {
+    "terms": [
+      "exhaust",
+      "415.1"
+    ],
+    "source": "非官方译名"
+  },
+  "疲劳": {
+    "terms": [
+      "exhaust",
+      "415.1"
+    ],
+    "source": "非官方译名"
+  },
+  "准备": {
+    "terms": [
+      "ready",
+      "416.1"
+    ],
+    "source": "非官方译名"
+  },
+  "重置": {
+    "terms": [
+      "ready",
+      "416.1"
+    ],
+    "source": "非官方译名"
+  },
+  "竖置": {
+    "terms": [
+      "ready",
+      "416.1"
+    ],
+    "source": "非官方译名"
+  },
+  "移动": {
+    "terms": [
+      "move",
+      "450"
+    ],
+    "source": "非官方译名"
+  },
+  "移入": {
+    "terms": [
+      "move",
+      "450"
+    ],
+    "source": "非官方译名"
+  },
+  "移出": {
+    "terms": [
+      "move",
+      "450"
+    ],
+    "source": "非官方译名"
+  },
+  "治疗": {
+    "terms": [
+      "heal",
+      "419.1"
+    ],
+    "source": "非官方译名"
+  },
+  "清除伤害": {
+    "terms": [
+      "heal",
+      "419.1"
+    ],
+    "source": "非官方译名"
+  },
+  "伤害减免": {
+    "terms": [
+      "prevent damage",
+      "438.1"
+    ],
+    "source": "非官方译名"
+  },
+  "防止伤害": {
+    "terms": [
+      "prevent damage",
+      "438.1"
+    ],
+    "source": "非官方译名"
+  },
+  "击杀": {
+    "terms": [
+      "kill",
+      "429.1"
+    ],
+    "source": "非官方译名"
+  },
+  "消灭": {
+    "terms": [
+      "kill",
+      "429.1"
+    ],
+    "source": "非官方译名"
+  },
+  "死亡": {
+    "terms": [
+      "kill",
+      "429.1"
+    ],
+    "source": "非官方译名"
+  },
+  "展示": {
+    "terms": [
+      "reveal",
+      "425.1"
+    ],
+    "source": "非官方译名"
+  },
+  "公开": {
+    "terms": [
+      "reveal",
+      "425.1"
+    ],
+    "source": "非官方译名"
+  },
+  "反制": {
+    "terms": [
+      "counter",
+      "426.1"
+    ],
+    "source": "非官方译名"
+  },
+  "抵消": {
+    "terms": [
+      "counter",
+      "426.1"
+    ],
+    "source": "非官方译名"
+  },
+  "引导": {
+    "terms": [
+      "channel",
+      "431.1"
+    ],
+    "source": "非官方译名"
+  },
+  "翻符文": {
+    "terms": [
+      "channel",
+      "431.1"
+    ],
+    "source": "非官方译名"
+  },
+  "复制": {
+    "terms": [
+      "copy",
+      "446.1"
+    ],
+    "source": "非官方译名"
+  },
+  "替换": {
+    "terms": [
+      "replace",
+      "439.1"
+    ],
+    "source": "非官方译名"
+  },
+  "创建": {
+    "terms": [
+      "create",
+      "440.1"
+    ],
+    "source": "非官方译名"
+  },
+  "生成": {
+    "terms": [
+      "create",
+      "440.1"
+    ],
+    "source": "非官方译名"
+  },
+  "燃烧": {
+    "terms": [
+      "burn",
+      "441.1"
+    ],
+    "source": "非官方译名"
+  },
+  "加倍": {
+    "terms": [
+      "double",
+      "433.1"
+    ],
+    "source": "非官方译名"
+  },
+  "交换": {
+    "terms": [
+      "swap",
+      "434.1"
+    ],
+    "source": "非官方译名"
+  },
+  "跳过": {
+    "terms": [
+      "skip",
+      "444.1"
+    ],
+    "source": "非官方译名"
+  },
+  "先攻": {
+    "terms": [
+      "first player"
+    ],
+    "source": "非官方译名"
+  },
+  "胜利": {
+    "terms": [
+      "win"
+    ],
+    "source": "非官方译名"
+  },
+  "获胜": {
+    "terms": [
+      "win"
+    ],
+    "source": "非官方译名"
+  },
+  "失败": {
+    "terms": [
+      "lose"
+    ],
+    "source": "非官方译名"
+  },
+  "输掉": {
+    "terms": [
+      "lose"
+    ],
+    "source": "非官方译名"
+  },
+  "平局": {
+    "terms": [
+      "draw game"
+    ],
+    "source": "非官方译名"
+  },
+  "合法目标": {
+    "terms": [
+      "legal target"
+    ],
+    "source": "非官方译名"
+  },
+  "不合法": {
+    "terms": [
+      "illegal"
+    ],
+    "source": "非官方译名"
+  },
+  "非法": {
+    "terms": [
+      "illegal"
+    ],
+    "source": "非官方译名"
+  },
+  "禁止": {
+    "terms": [
+      "cannot"
+    ],
+    "source": "非官方译名"
+  },
+  "不能": {
+    "terms": [
+      "cannot"
+    ],
+    "source": "非官方译名"
+  },
+  "无法执行": {
+    "terms": [
+      "impossible"
+    ],
+    "source": "非官方译名"
+  },
+  "尽可能": {
+    "terms": [
+      "as much as possible"
+    ],
+    "source": "非官方译名"
+  },
+  "金科玉律": {
+    "terms": [
+      "golden rule"
+    ],
+    "source": "非官方译名"
+  },
+  "关键词": {
+    "terms": [
+      "keyword"
+    ],
+    "source": "非官方译名"
+  },
+  "致命伤害": {
+    "terms": [
+      "lethal damage"
+    ],
+    "source": "非官方译名"
+  },
+  "致死伤害": {
+    "terms": [
+      "lethal damage"
+    ],
+    "source": "非官方译名"
+  },
+  "战斗清理": {
+    "terms": [
+      "combat cleanup"
+    ],
+    "source": "非官方译名"
+  },
+  "战斗步骤": {
+    "terms": [
+      "steps of combat",
+      "465"
+    ],
+    "source": "非官方译名"
+  },
+  "附着状态": {
+    "terms": [
+      "attachment",
+      "435.1"
+    ],
+    "source": "非官方译名"
+  },
+  "来源": {
+    "terms": [
+      "source"
+    ],
+    "source": "非官方译名"
+  },
+  "持续效果": {
+    "terms": [
+      "continuous effect"
+    ],
+    "source": "非官方译名"
+  },
+  "替代效果": {
+    "terms": [
+      "replacement effect"
+    ],
+    "source": "非官方译名"
+  },
+  "离场": {
+    "terms": [
+      "leave the board"
+    ],
+    "source": "非官方译名"
+  },
+  "进入场地": {
+    "terms": [
+      "enter the board"
+    ],
+    "source": "非官方译名"
+  },
+  "进场": {
+    "terms": [
+      "enter the board"
+    ],
+    "source": "非官方译名"
+  },
+  "正面朝下": {
+    "terms": [
+      "facedown"
+    ],
+    "source": "非官方译名"
+  },
+  "正面朝上": {
+    "terms": [
+      "faceup"
+    ],
+    "source": "非官方译名"
+  },
+  "等级提升": {
+    "terms": [
+      "level up"
+    ],
+    "source": "非官方译名"
+  },
+  "选择": {
+    "terms": [
+      "choose"
+    ],
+    "source": "非官方译名"
+  },
+  "选取": {
+    "terms": [
+      "choose"
+    ],
+    "source": "非官方译名"
+  },
+  "数量": {
+    "terms": [
+      "number"
+    ],
+    "source": "非官方译名"
+  },
+  "每次": {
+    "terms": [
+      "each time"
+    ],
+    "source": "非官方译名"
+  },
+  "每回合": {
+    "terms": [
+      "each turn"
+    ],
+    "source": "非官方译名"
+  }
+}

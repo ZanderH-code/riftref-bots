@@ -1,0 +1,975 @@
+[
+  {
+    "id": "rule-01",
+    "question": "使用了法术之后可以撤回吗",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-rule"
+  },
+  {
+    "id": "rule-02",
+    "question": "打出了法术之后对手能响应吗",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-rule"
+  },
+  {
+    "id": "rule-03",
+    "question": "我使用了技能之后还能移动吗",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-rule"
+  },
+  {
+    "id": "rule-04",
+    "question": "使用法术之前能改变目标吗",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-rule"
+  },
+  {
+    "id": "rule-05",
+    "question": "打出装备以前能查看手牌吗",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-rule"
+  },
+  {
+    "id": "rule-06",
+    "question": "发动技能以后可以再响应吗",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-rule"
+  },
+  {
+    "id": "rule-07",
+    "question": "使用反应牌之时可以支付费用吗",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-rule"
+  },
+  {
+    "id": "rule-08",
+    "question": "打出法术的时候能否改变目标",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-rule"
+  },
+  {
+    "id": "rule-09",
+    "question": "战斗期间可以使用法术吗",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-rule"
+  },
+  {
+    "id": "rule-10",
+    "question": "回合之中能否移动单位",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-rule"
+  },
+  {
+    "id": "rule-11",
+    "question": "准备阶段之后可以打出装备吗",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-rule"
+  },
+  {
+    "id": "rule-12",
+    "question": "结束阶段之前还能使用技能吗",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-rule"
+  },
+  {
+    "id": "rule-13",
+    "question": "法术结算之后是否进入弃牌堆",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-rule"
+  },
+  {
+    "id": "rule-14",
+    "question": "技能生效之前能否改变目标",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-rule"
+  },
+  {
+    "id": "rule-15",
+    "question": "战斗开始的时候可以发动技能吗",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-rule"
+  },
+  {
+    "id": "rule-16",
+    "question": "打出一张法术牌之后能否撤回",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-rule"
+  },
+  {
+    "id": "rule-17",
+    "question": "对手使用了反应牌之后我能回应吗",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-rule"
+  },
+  {
+    "id": "rule-18",
+    "question": "被眩晕的单位可以移动吗",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-rule"
+  },
+  {
+    "id": "rule-19",
+    "question": "单位被消灭之后装备会去哪里",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-rule"
+  },
+  {
+    "id": "rule-20",
+    "question": "单位被召回之前能否发动技能",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-rule"
+  },
+  {
+    "id": "rule-21",
+    "question": "据点被占领以后如何计算得分",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-rule"
+  },
+  {
+    "id": "rule-22",
+    "question": "手牌被弃掉的时候能否响应",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-rule"
+  },
+  {
+    "id": "rule-23",
+    "question": "牌库被洗牌之前能查看牌顶吗",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-rule"
+  },
+  {
+    "id": "rule-24",
+    "question": "战场被争夺期间可以移动吗",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-rule"
+  },
+  {
+    "id": "rule-25",
+    "question": "让单位移动到战场后是否能攻击",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-rule"
+  },
+  {
+    "id": "rule-26",
+    "question": "让一个眩晕单位移动可以吗",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-rule"
+  },
+  {
+    "id": "rule-27",
+    "question": "让英雄休眠之后还能防御吗",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-rule"
+  },
+  {
+    "id": "rule-28",
+    "question": "把装备放入弃牌堆之前可以响应吗",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-rule"
+  },
+  {
+    "id": "rule-29",
+    "question": "把手牌放入牌库之后能否洗牌",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-rule"
+  },
+  {
+    "id": "rule-30",
+    "question": "把单位移动到战场的时候能否响应",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-rule"
+  },
+  {
+    "id": "rule-31",
+    "question": "将装备放入手牌之后可以打出吗",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-rule"
+  },
+  {
+    "id": "rule-32",
+    "question": "将单位移出战场以前是否会触发技能",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-rule"
+  },
+  {
+    "id": "rule-33",
+    "question": "将法术放入弃牌堆之后还能使用吗",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-rule"
+  },
+  {
+    "id": "rule-34",
+    "question": "能否在回合开始之前支付费用",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-rule"
+  },
+  {
+    "id": "rule-35",
+    "question": "是否可以在战斗期间打出反应牌",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-rule"
+  },
+  {
+    "id": "rule-36",
+    "question": "可以在对手回合使用技能吗",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-rule"
+  },
+  {
+    "id": "rule-37",
+    "question": "待命的牌被翻开时能否响应",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-rule"
+  },
+  {
+    "id": "rule-38",
+    "question": "经验是什么意思",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-rule"
+  },
+  {
+    "id": "rule-39",
+    "question": "如何计算得分",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-rule"
+  },
+  {
+    "id": "rule-40",
+    "question": "法术对决阶段是什么",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-rule"
+  },
+  {
+    "id": "rule-41",
+    "question": "眩晕的单位能移动吗",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-rule"
+  },
+  {
+    "id": "rule-42",
+    "question": "我方的据点被占领了怎么办",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-rule"
+  },
+  {
+    "id": "rule-43",
+    "question": "敌方的英雄在战场上，我能打出装备吗",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-rule"
+  },
+  {
+    "id": "rule-44",
+    "question": "对手使用了反应牌，我能回应吗",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-rule"
+  },
+  {
+    "id": "rule-45",
+    "question": "法术使用以后可以改变目标吗",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-rule"
+  },
+  {
+    "id": "rule-46",
+    "question": "我方使用技能之前对方可以响应吗",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-rule"
+  },
+  {
+    "id": "rule-47",
+    "question": "法术结算之中能改变目标吗",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-rule"
+  },
+  {
+    "id": "rule-48",
+    "question": "我方的单位在战场期间是否能防御",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-rule"
+  },
+  {
+    "id": "rule-49",
+    "question": "使用技能之时，对手可以打出反应牌吗",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-rule"
+  },
+  {
+    "id": "rule-50",
+    "question": "打出装备的时候需要支付多少费用",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-rule"
+  },
+  {
+    "id": "card-01",
+    "question": "回音击的效果怎么触发？",
+    "expected_cards": [
+      "回音击"
+    ],
+    "expected_mentions": [
+      {
+        "span": "回音击",
+        "card_name": "回音击",
+        "is_typo": false,
+        "relation": "distinct",
+        "ordinary_word": false
+      }
+    ],
+    "label": "exact"
+  },
+  {
+    "id": "card-02",
+    "question": "待命状态的回音击能否选择另一个战场，以此发动效果",
+    "expected_cards": [
+      "回音击"
+    ],
+    "expected_mentions": [
+      {
+        "span": "回音击",
+        "card_name": "回音击",
+        "is_typo": false,
+        "relation": "distinct",
+        "ordinary_word": false
+      }
+    ],
+    "label": "ordinary-phrase"
+  },
+  {
+    "id": "card-03",
+    "question": "选择另一个目标之后可以改吗",
+    "expected_cards": [],
+    "expected_mentions": [],
+    "label": "ordinary-phrase"
+  },
+  {
+    "id": "card-04",
+    "question": "灵鹫的效果如何结算？",
+    "expected_cards": [
+      "星界灵鹭"
+    ],
+    "expected_mentions": [
+      {
+        "span": "灵鹫",
+        "card_name": "星界灵鹭",
+        "is_typo": true,
+        "relation": "distinct",
+        "ordinary_word": false
+      }
+    ],
+    "label": "typo"
+  },
+  {
+    "id": "card-05",
+    "question": "魔滕的效果是什么？",
+    "expected_cards": [
+      "魔腾"
+    ],
+    "expected_mentions": [
+      {
+        "span": "魔滕",
+        "card_name": "魔腾",
+        "is_typo": true,
+        "relation": "distinct",
+        "ordinary_word": false
+      }
+    ],
+    "label": "typo"
+  },
+  {
+    "id": "card-06",
+    "question": "对方的魔滕打出时我能反应吗",
+    "expected_cards": [
+      "魔腾"
+    ],
+    "expected_mentions": [
+      {
+        "span": "魔滕",
+        "card_name": "魔腾",
+        "is_typo": true,
+        "relation": "distinct",
+        "ordinary_word": false
+      }
+    ],
+    "label": "typo"
+  },
+  {
+    "id": "card-07",
+    "question": "护驾、灵魂折镜和电能震荡如何结算？",
+    "expected_cards": [
+      "护驾！",
+      "灵魂折镜",
+      "电能震荡"
+    ],
+    "expected_mentions": [
+      {
+        "span": "护驾",
+        "card_name": "护驾！",
+        "is_typo": true,
+        "relation": "distinct",
+        "ordinary_word": false
+      },
+      {
+        "span": "灵魂折镜",
+        "card_name": "灵魂折镜",
+        "is_typo": false,
+        "relation": "distinct",
+        "ordinary_word": false
+      },
+      {
+        "span": "电能震荡",
+        "card_name": "电能震荡",
+        "is_typo": false,
+        "relation": "distinct",
+        "ordinary_word": false
+      }
+    ],
+    "label": "multi"
+  },
+  {
+    "id": "card-08",
+    "question": "紫螳螂和紫派克的技能如何结算？",
+    "expected_cards": [
+      "卡兹克",
+      "派克"
+    ],
+    "expected_mentions": [
+      {
+        "span": "螳螂",
+        "card_name": "卡兹克",
+        "is_typo": true,
+        "relation": "distinct",
+        "ordinary_word": false
+      },
+      {
+        "span": "派克",
+        "card_name": "派克",
+        "is_typo": false,
+        "relation": "distinct",
+        "ordinary_word": false
+      }
+    ],
+    "label": "nickname-multi"
+  },
+  {
+    "id": "card-09",
+    "question": "黄凯南与罡风凯南的技能有什么不同？",
+    "expected_cards": [
+      "凯南",
+      "罡风"
+    ],
+    "expected_mentions": [
+      {
+        "span": "凯南",
+        "card_name": "凯南",
+        "is_typo": false,
+        "relation": "distinct",
+        "ordinary_word": false
+      },
+      {
+        "span": "罡风",
+        "card_name": "罡风",
+        "is_typo": false,
+        "relation": "distinct",
+        "ordinary_word": false
+      }
+    ],
+    "label": "nickname-multi"
+  },
+  {
+    "id": "card-10",
+    "question": "灵鹭、增援和魔腾依次打出会怎样？",
+    "expected_cards": [
+      "星界灵鹭",
+      "增援",
+      "魔腾"
+    ],
+    "expected_mentions": [
+      {
+        "span": "灵鹭",
+        "card_name": "星界灵鹭",
+        "is_typo": true,
+        "relation": "distinct",
+        "ordinary_word": false
+      },
+      {
+        "span": "增援",
+        "card_name": "增援",
+        "is_typo": false,
+        "relation": "distinct",
+        "ordinary_word": false
+      },
+      {
+        "span": "魔腾",
+        "card_name": "魔腾",
+        "is_typo": false,
+        "relation": "distinct",
+        "ordinary_word": false
+      }
+    ],
+    "label": "multi"
+  },
+  {
+    "id": "card-11",
+    "question": "男枪与阿狸的效果如何结算？",
+    "expected_cards": [
+      "格雷福斯",
+      "九尾妖狐"
+    ],
+    "expected_mentions": [
+      {
+        "span": "男枪",
+        "card_name": "格雷福斯",
+        "is_typo": true,
+        "relation": "distinct",
+        "ordinary_word": false
+      },
+      {
+        "span": "阿狸",
+        "card_name": "九尾妖狐",
+        "is_typo": true,
+        "relation": "distinct",
+        "ordinary_word": false
+      }
+    ],
+    "label": "nickname-multi"
+  },
+  {
+    "id": "card-12",
+    "question": "星界灵鹭的卡面写了什么？",
+    "expected_cards": [
+      "星界灵鹭"
+    ],
+    "expected_mentions": [
+      {
+        "span": "星界灵鹭",
+        "card_name": "星界灵鹭",
+        "is_typo": false,
+        "relation": "distinct",
+        "ordinary_word": false
+      }
+    ],
+    "label": "exact"
+  },
+  {
+    "id": "card-13",
+    "question": "增援的费用是多少？",
+    "expected_cards": [
+      "增援"
+    ],
+    "expected_mentions": [
+      {
+        "span": "增援",
+        "card_name": "增援",
+        "is_typo": false,
+        "relation": "distinct",
+        "ordinary_word": false
+      }
+    ],
+    "label": "exact"
+  },
+  {
+    "id": "card-14",
+    "question": "魔腾 惊魂夜进场时触发什么？",
+    "expected_cards": [
+      "魔腾"
+    ],
+    "expected_mentions": [
+      {
+        "span": "魔腾 惊魂夜",
+        "card_name": "魔腾 惊魂夜",
+        "is_typo": false,
+        "relation": "distinct",
+        "ordinary_word": false
+      }
+    ],
+    "label": "exact"
+  },
+  {
+    "id": "card-15",
+    "question": "护驾！能否响应伤害？",
+    "expected_cards": [
+      "护驾！"
+    ],
+    "expected_mentions": [
+      {
+        "span": "护驾！",
+        "card_name": "护驾！",
+        "is_typo": false,
+        "relation": "distinct",
+        "ordinary_word": false
+      }
+    ],
+    "label": "punctuation"
+  },
+  {
+    "id": "card-16",
+    "question": "查一下灵魂折镜这张卡",
+    "expected_cards": [
+      "灵魂折镜"
+    ],
+    "expected_mentions": [
+      {
+        "span": "灵魂折镜",
+        "card_name": "灵魂折镜",
+        "is_typo": false,
+        "relation": "distinct",
+        "ordinary_word": false
+      }
+    ],
+    "label": "lookup"
+  },
+  {
+    "id": "card-17",
+    "question": "电能震荡可以指定几个目标？",
+    "expected_cards": [
+      "电能震荡"
+    ],
+    "expected_mentions": [
+      {
+        "span": "电能震荡",
+        "card_name": "电能震荡",
+        "is_typo": false,
+        "relation": "distinct",
+        "ordinary_word": false
+      }
+    ],
+    "label": "exact"
+  },
+  {
+    "id": "card-18",
+    "question": "黄凯南的打出效果是什么？",
+    "expected_cards": [
+      "凯南"
+    ],
+    "expected_mentions": [
+      {
+        "span": "凯南",
+        "card_name": "凯南",
+        "is_typo": false,
+        "relation": "distinct",
+        "ordinary_word": false
+      }
+    ],
+    "label": "nickname"
+  },
+  {
+    "id": "card-19",
+    "question": "罡风的效果如何结算？",
+    "expected_cards": [
+      "罡风"
+    ],
+    "expected_mentions": [
+      {
+        "span": "罡风",
+        "card_name": "罡风",
+        "is_typo": false,
+        "relation": "distinct",
+        "ordinary_word": false
+      }
+    ],
+    "label": "exact"
+  },
+  {
+    "id": "card-20",
+    "question": "对手使用魅惑后，阿狸还能回到战场吗？",
+    "expected_cards": [
+      "九尾妖狐"
+    ],
+    "expected_clarifications": [
+      {"span": "魅惑", "kind": "ambiguous_prefix", "candidates": ["魅惑妖术", "魅惑之灵"]}
+    ],
+    "expected_mentions": [
+      {
+        "span": "魅惑",
+        "card_name": "魅惑",
+        "is_typo": false,
+        "relation": "distinct",
+        "ordinary_word": false
+      },
+      {
+        "span": "阿狸",
+        "card_name": "九尾妖狐",
+        "is_typo": true,
+        "relation": "distinct",
+        "ordinary_word": false
+      }
+    ],
+    "label": "multi"
+  },
+  {
+    "id": "card-21",
+    "question": "灵鹫与星界灵鹭是同一张卡吗？",
+    "expected_cards": [
+      "星界灵鹭"
+    ],
+    "expected_mentions": [
+      {
+        "span": "灵鹫",
+        "card_name": "星界灵鹭",
+        "is_typo": true,
+        "relation": "distinct",
+        "ordinary_word": false
+      },
+      {
+        "span": "星界灵鹭",
+        "card_name": "星界灵鹭",
+        "is_typo": false,
+        "relation": "distinct",
+        "ordinary_word": false
+      }
+    ],
+    "label": "same-card"
+  },
+  {
+    "id": "card-22",
+    "question": "卡兹克和派克同时在战场会怎样？",
+    "expected_cards": [
+      "卡兹克",
+      "派克"
+    ],
+    "expected_mentions": [
+      {
+        "span": "卡兹克",
+        "card_name": "卡兹克",
+        "is_typo": false,
+        "relation": "distinct",
+        "ordinary_word": false
+      },
+      {
+        "span": "派克",
+        "card_name": "派克",
+        "is_typo": false,
+        "relation": "distinct",
+        "ordinary_word": false
+      }
+    ],
+    "label": "multi"
+  },
+  {
+    "id": "card-23",
+    "question": "打出增援后可以移动灵鹭吗？",
+    "expected_cards": [
+      "增援",
+      "星界灵鹭"
+    ],
+    "expected_mentions": [
+      {
+        "span": "增援",
+        "card_name": "增援",
+        "is_typo": false,
+        "relation": "distinct",
+        "ordinary_word": false
+      },
+      {
+        "span": "灵鹭",
+        "card_name": "星界灵鹭",
+        "is_typo": true,
+        "relation": "distinct",
+        "ordinary_word": false
+      }
+    ],
+    "label": "multi"
+  },
+  {
+    "id": "card-24",
+    "question": "我的回音击已经待命，能选择另一个目标吗？",
+    "expected_cards": [
+      "回音击"
+    ],
+    "expected_mentions": [
+      {
+        "span": "回音击",
+        "card_name": "回音击",
+        "is_typo": false,
+        "relation": "distinct",
+        "ordinary_word": false
+      }
+    ],
+    "label": "ordinary-phrase"
+  },
+  {
+    "id": "card-25",
+    "question": "使用护驾！之后电能震荡如何结算？",
+    "expected_cards": [
+      "护驾！",
+      "电能震荡"
+    ],
+    "expected_mentions": [
+      {
+        "span": "护驾！",
+        "card_name": "护驾！",
+        "is_typo": false,
+        "relation": "distinct",
+        "ordinary_word": false
+      },
+      {
+        "span": "电能震荡",
+        "card_name": "电能震荡",
+        "is_typo": false,
+        "relation": "distinct",
+        "ordinary_word": false
+      }
+    ],
+    "label": "multi"
+  },
+  {
+    "id": "card-26",
+    "question": "灵魂折镜和护驾的卡面分别是什么？",
+    "expected_cards": [
+      "灵魂折镜",
+      "护驾！"
+    ],
+    "expected_mentions": [
+      {
+        "span": "灵魂折镜",
+        "card_name": "灵魂折镜",
+        "is_typo": false,
+        "relation": "distinct",
+        "ordinary_word": false
+      },
+      {
+        "span": "护驾",
+        "card_name": "护驾！",
+        "is_typo": true,
+        "relation": "distinct",
+        "ordinary_word": false
+      }
+    ],
+    "label": "multi-punctuation"
+  },
+  {
+    "id": "card-27",
+    "question": "我方打出冰霜射手后对手能响应吗？",
+    "expected_cards": [],
+    "expected_clarifications": [
+      {"span": "冰霜射手", "kind": "unknown"}
+    ],
+    "expected_mentions": [
+      {
+        "span": "冰霜射手",
+        "card_name": "冰霜射手",
+        "is_typo": false,
+        "relation": "distinct",
+        "ordinary_word": false
+      }
+    ],
+    "label": "full-name"
+  },
+  {
+    "id": "card-28",
+    "question": "敌方的卡萨丁在战场时可以攻击吗？",
+    "expected_cards": [],
+    "expected_clarifications": [
+      {"span": "卡萨丁", "kind": "unknown"}
+    ],
+    "expected_mentions": [
+      {
+        "span": "卡萨丁",
+        "card_name": "卡萨丁",
+        "is_typo": false,
+        "relation": "distinct",
+        "ordinary_word": false
+      }
+    ],
+    "label": "full-name"
+  },
+  {
+    "id": "card-29",
+    "question": "回音击与另一个战场的单位互动吗？",
+    "expected_cards": [
+      "回音击"
+    ],
+    "expected_mentions": [
+      {
+        "span": "回音击",
+        "card_name": "回音击",
+        "is_typo": false,
+        "relation": "distinct",
+        "ordinary_word": false
+      }
+    ],
+    "label": "ordinary-phrase"
+  },
+  {
+    "id": "card-30",
+    "question": "魔滕、灵鹫和增援的结算顺序？",
+    "expected_cards": [
+      "魔腾",
+      "星界灵鹭",
+      "增援"
+    ],
+    "expected_mentions": [
+      {
+        "span": "魔滕",
+        "card_name": "魔腾",
+        "is_typo": true,
+        "relation": "distinct",
+        "ordinary_word": false
+      },
+      {
+        "span": "灵鹫",
+        "card_name": "星界灵鹭",
+        "is_typo": true,
+        "relation": "distinct",
+        "ordinary_word": false
+      },
+      {
+        "span": "增援",
+        "card_name": "增援",
+        "is_typo": false,
+        "relation": "distinct",
+        "ordinary_word": false
+      }
+    ],
+    "label": "multi-typo"
+  }
+]

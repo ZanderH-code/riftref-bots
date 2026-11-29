@@ -1,0 +1,275 @@
+{
+  "questions": {
+    "q1": "问题\n已确认卡牌：九尾妖狐（OGN-255/298）\n已确认卡牌：格雷福斯 强行突破（RAD-085/167）\n男枪进攻阿狸的战场，男枪效果和阿狸头的结算顺序是怎样的",
+    "q2": "当我使用了一张卡牌，但其所有效果都无法执行，我是否成功打出了它？",
+    "q3": "一个结算项目的效果是抽一张牌，然后弃置一张手牌，可以在抽牌和弃牌之间响应吗？",
+    "hidden": "翻出待命的黄凯南眩晕对手单位，对手反应罡风凯南，还会眩晕吗？",
+    "move": "我的天角牧者在战场上，战场待命一个控潮者，对手用魅惑把我的天角牧者魅惑去基地，我可以在天角牧者移动之后，再翻开控潮者把天角牧者移动回战场吗？",
+    "hwei": "彗移动后触发效果丢弃一张装备牌，我能响应他的活跃符文效果，通过横置符文提取费用吗？"
+  },
+  "cases": [
+    {
+      "id": "q1_card_correct",
+      "question": "q1",
+      "cited": "code:RAD-085/167",
+      "expected": [
+        "code:RAD-085/167"
+      ],
+      "sentence": "格雷福斯造成的是技能伤害，不能造成战斗伤害。",
+      "extras": []
+    },
+    {
+      "id": "q1_card_wrong",
+      "question": "q1",
+      "cited": "code:OGN-255/298",
+      "expected": [
+        "code:RAD-085/167"
+      ],
+      "sentence": "格雷福斯造成的是技能伤害，不能造成战斗伤害。",
+      "extras": []
+    },
+    {
+      "id": "q1_chain_correct",
+      "question": "q1",
+      "cited": "title:九尾妖狐】，在我方回合",
+      "expected": [
+        "title:九尾妖狐】，在我方回合"
+      ],
+      "sentence": "格雷福斯进攻时，他的进攻触发先加入初始结算链；九尾妖狐是防守方，其触发最后加入。",
+      "extras": []
+    },
+    {
+      "id": "q1_chain_wrong",
+      "question": "q1",
+      "cited": "code:142.4.b",
+      "expected": [
+        "title:九尾妖狐】，在我方回合"
+      ],
+      "sentence": "格雷福斯进攻时，他的进攻触发先加入初始结算链；九尾妖狐是防守方，其触发最后加入。",
+      "extras": []
+    },
+    {
+      "id": "q1_damage_correct",
+      "question": "q1",
+      "cited": "code:323.4",
+      "expected": [
+        "code:323.4"
+      ],
+      "sentence": "所有被标记致命伤害的单位视为被摧毁，并放入其所属者的废牌堆。",
+      "extras": []
+    },
+    {
+      "id": "q1_damage_wrong",
+      "question": "q1",
+      "cited": "code:OGN-255/298",
+      "expected": [
+        "code:323.4"
+      ],
+      "sentence": "所有被标记致命伤害的单位视为被摧毁，并放入其所属者的废牌堆。",
+      "extras": []
+    },
+    {
+      "id": "q2_effect_correct",
+      "question": "q2",
+      "cited": "code:055.1",
+      "expected": [
+        "code:055.1"
+      ],
+      "sentence": "若卡牌的所有指示均无法实现，它仍视为被打出并完成结算，但不会产生任何效果。",
+      "extras": []
+    },
+    {
+      "id": "q2_effect_wrong",
+      "question": "q2",
+      "cited": "code:420.1",
+      "expected": [
+        "code:055.1"
+      ],
+      "sentence": "若卡牌的所有指示均无法实现，它仍视为被打出并完成结算，但不会产生任何效果。",
+      "extras": []
+    },
+    {
+      "id": "q2_faq_correct",
+      "question": "q2",
+      "cited": "title:问题 1.1",
+      "expected": [
+        "title:问题 1.1"
+      ],
+      "sentence": "问题 1.1 明确说明，即使所有效果都无法执行，仍视为成功打出并完成结算。",
+      "extras": []
+    },
+    {
+      "id": "q2_faq_wrong",
+      "question": "q2",
+      "cited": "code:052",
+      "expected": [
+        "title:问题 1.1"
+      ],
+      "sentence": "问题 1.1 明确说明，即使所有效果都无法执行，仍视为成功打出并完成结算。",
+      "extras": []
+    },
+    {
+      "id": "q2_def_correct",
+      "question": "q2",
+      "cited": "code:420.1",
+      "expected": [
+        "code:420.1"
+      ],
+      "sentence": "玩家打出卡牌，是指将卡牌放置在结算链上并排队等待确认。",
+      "extras": []
+    },
+    {
+      "id": "q3_core_correct",
+      "question": "q3",
+      "cited": "code:340.1",
+      "expected": [
+        "code:340.1"
+      ],
+      "sentence": "结算时必须完整执行整个效果，因此抽牌后要继续弃牌，中间没有获得优先行动权的窗口。",
+      "extras": [
+        "190.6.b",
+        "335"
+      ]
+    },
+    {
+      "id": "q3_core_wrong",
+      "question": "q3",
+      "cited": "code:414.1",
+      "expected": [
+        "code:340.1"
+      ],
+      "sentence": "结算时必须完整执行整个效果，因此抽牌后要继续弃牌，中间没有获得优先行动权的窗口。",
+      "extras": [
+        "190.6.b",
+        "335"
+      ]
+    },
+    {
+      "id": "q3_long_wrong",
+      "question": "q3",
+      "cited": "code:190.6.b",
+      "expected": [
+        "code:340.1"
+      ],
+      "sentence": "抽一张牌和弃置一张手牌都属于该结算项目的效果；结算时必须完整执行整个效果，因此抽牌后要继续弃牌，中间没有获得优先行动权的窗口可供响应。",
+      "extras": [
+        "190.6.b",
+        "335"
+      ]
+    },
+    {
+      "id": "q3_second_correct",
+      "question": "q3",
+      "cited": "code:335",
+      "expected": [
+        "code:335"
+      ],
+      "sentence": "如果抽牌触发了其他技能，该技能会进入待处理流程，但不会打断当前项目；当前项目完成后，先处理待处理项目，只有结算链上没有待处理项目时，才会按规则授予优先行动权。",
+      "extras": [
+        "190.6.b",
+        "335"
+      ]
+    },
+    {
+      "id": "q3_second_wrong",
+      "question": "q3",
+      "cited": "code:190.6.b",
+      "expected": [
+        "code:335"
+      ],
+      "sentence": "如果抽牌触发了其他技能，该技能会进入待处理流程，但不会打断当前项目；当前项目完成后，先处理待处理项目，只有结算链上没有待处理项目时，才会按规则授予优先行动权。",
+      "extras": [
+        "190.6.b",
+        "335"
+      ]
+    },
+    {
+      "id": "hidden_correct",
+      "question": "hidden",
+      "cited": "code:811.1.d.3.a",
+      "expected": [
+        "code:811.1.d.3.a"
+      ],
+      "sentence": "从正面朝下状态打出的常驻牌，其打出效果在确定来源和合法目标时引用来源信息。",
+      "extras": []
+    },
+    {
+      "id": "hidden_wrong",
+      "question": "hidden",
+      "cited": "code:323.4",
+      "expected": [
+        "code:811.1.d.3.a"
+      ],
+      "sentence": "从正面朝下状态打出的常驻牌，其打出效果在确定来源和合法目标时引用来源信息。",
+      "extras": []
+    },
+    {
+      "id": "move_correct",
+      "question": "move",
+      "cited": "code:331.1",
+      "expected": [
+        "code:331.1"
+      ],
+      "sentence": "如果结算链存在，该回合便处于闭环状态。",
+      "extras": []
+    },
+    {
+      "id": "move_wrong",
+      "question": "move",
+      "cited": "code:323.5",
+      "expected": [
+        "code:331.1"
+      ],
+      "sentence": "如果结算链存在，该回合便处于闭环状态。",
+      "extras": []
+    },
+    {
+      "id": "hwei_correct",
+      "question": "hwei",
+      "cited": "code:430.3",
+      "expected": [
+        "code:430.3"
+      ],
+      "sentence": "带有获得资源且拥有反应标签的主动技能，可以在法术与技能需要支付资源的任何时间激活。",
+      "extras": []
+    },
+    {
+      "id": "hwei_wrong",
+      "question": "hwei",
+      "cited": "code:164.2.a",
+      "expected": [
+        "code:430.3"
+      ],
+      "sentence": "带有获得资源且拥有反应标签的主动技能，可以在法术与技能需要支付资源的任何时间激活。",
+      "extras": []
+    },
+    {
+      "id": "q1_long_rule_correct",
+      "question": "q1",
+      "cited": "code:467.2.c.5",
+      "expected": [
+        "code:467.2.c.5"
+      ],
+      "sentence": "以这种方式分配战斗伤害时，影响最终伤害的被动技能和替换效果在分配伤害时生效。",
+      "extras": [
+        "467.2.c.5",
+        "337.1.a",
+        "503.9.b"
+      ]
+    },
+    {
+      "id": "q1_long_rule_wrong",
+      "question": "q1",
+      "cited": "code:467.2.c.5",
+      "expected": [
+        "code:RAD-085/167"
+      ],
+      "sentence": "格雷福斯的技能再结算，对此处所有敌方单位各造成等同于格雷福斯当时战力的伤害。若没有其他响应改变他的战力，这次伤害就按被九尾降低后的战力计算；该伤害不是战斗伤害。",
+      "extras": [
+        "467.2.c.5",
+        "337.1.a",
+        "503.9.b"
+      ]
+    }
+  ]
+}
