@@ -6,7 +6,7 @@
 
 ## English
 
-A monorepo for the **Riftbound (符文战场)** QQ referee bots, powered by [RiftRef (riftref.org)](https://riftref.org) and [riftref-data](https://github.com/ZanderH-code/riftref-data), containing the shared core package, the official QQ bot, and the OneBot V11 bot.
+A monorepo for the **Riftbound (符文战场)** QQ referee bots, powered by [RiftRef (riftref.org)](https://riftref.org), containing the shared core package, the official QQ bot, and the OneBot V11 bot.
 
 ### Repository Structure
 
@@ -31,7 +31,7 @@ A monorepo for the **Riftbound (符文战场)** QQ referee bots, powered by [Rif
 
 ## 中文
 
-Riftbound（符文战场）QQ 裁判机器人 Monorepo，数据与规则来源由 [RiftRef 官网（riftref.org）](https://riftref.org) 与 [riftref-data](https://github.com/ZanderH-code/riftref-data) 提供，包含共享核心模块、QQ 官方机器人和 OneBot V11 机器人。
+Riftbound（符文战场）QQ 裁判机器人 Monorepo，数据与规则来源由 [RiftRef 官网（riftref.org）](https://riftref.org) 提供，包含共享核心模块、QQ 官方机器人和 OneBot V11 机器人。
 
 ### 目录结构
 
