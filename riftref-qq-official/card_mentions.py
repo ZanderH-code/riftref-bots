@@ -665,4 +665,22 @@ def resolve_mentions(text, cards=None, history=None):
         if key not in seen:
             seen.add(key)
             result.append(mention)
+    # If the same message already resolved a specific card (e.g. "莉莉娅 仙灵小鹿"),
+    # resolve subsequent bare-name shorthands ("莉莉娅") to that exact card instead
+    # of prompting the user for disambiguation.
+    resolved_ids = {
+        (c.get('code') or c.get('title'))
+        for m in result if m.get('status') == 'resolved'
+        for c in (m.get('candidates') or [])
+        if c.get('code') or c.get('title')
+    }
+    if resolved_ids:
+        for m in result:
+            if m.get('status') == 'ambiguous':
+                in_msg = [c for c in (m.get('candidates') or [])
+                          if (c.get('code') or c.get('title')) in resolved_ids]
+                if len(in_msg) == 1:
+                    m['status'] = 'resolved'
+                    m['candidates'] = in_msg
+                    m['interpretation'] = '同句已指明卡名'
     return result
