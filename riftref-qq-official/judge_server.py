@@ -42,7 +42,8 @@ def _load_env_file(path):
 
 
 def load_credentials():
-    creds = _load_env_file(ROOT / '.env')
+    creds = _load_env_file(Path.home() / '.config' / 'riftref-qq-official' / 'model.env')
+    creds.update(_load_env_file(ROOT / '.env'))
     for key in (
         'LLM_BASE_URL', 'LLM_API_KEY', 'LLM_MODEL', 'LLM_FALLBACK_MODELS',
         'LLM_REASONING_EFFORT', 'LLM_REASONING_EFFORT_POLICIES',
