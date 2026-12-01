@@ -39,6 +39,18 @@ CASES = [
         "must_contain": ["远见面具", "7"],
         "must_not_contain": ["同句已指明卡名"],
     },
+    {
+        "id": "falcon-dance-destination",
+        "question": "隼舞打出时需要指定移动单位的目的地吗?",
+        "must_contain": ["需要", "355.4"],
+        "must_not_contain": ["不需要"],
+    },
+    {
+        "id": "malevolent-stranger-vs-gust",
+        "question": "翻出待命牌祸心陌客回手对手单位，对手反应罡风他，还能回手吗？",
+        "must_contain": ["不能", "811.1.d.3"],
+        "must_not_contain": [],
+    },
 ]
 
 
