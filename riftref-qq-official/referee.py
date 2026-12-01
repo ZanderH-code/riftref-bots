@@ -216,7 +216,8 @@ def battle_sequence_block(query):
             '同时注意：征服/据守触发加入结算链期间，原战斗尚未结束、攻防身份尚未移除；'
             '此时响应进场的单位会在原战斗先获得一次进攻/防守身份，“每场战斗只检查一次”的触发是按每个独立单位'
             '分别计算的，不会被原战斗中先前阵亡或离场的另一单位消耗；原战斗结束移除身份后，若战场仍有双方单位，'
-            '会开启后续新战斗并重新分配身份，该单位会再次触发一次，两次加成均须累计。')
+            '会开启后续新战斗并重新分配身份，该单位会再次触发一次，两次加成均须累计。'
+            '若效果使两个单位交换/互换位置，须核对核心规则关于移动的规定（规则 447），逐一检查被交换的单位是否构成移动并触发“移动时”等技能（同时核对每回合限次条件）。')
 
 
 def mechanism_rules_not_addressed(text, evidence, refs):
@@ -1019,6 +1020,9 @@ def retrieve_multi_source_evidence(question, total_limit=6, search_tool=None):
     if re.search(r'移动', text) and re.search(r'打出|指定|选择|目的地|终点|目标', text):
         topic_rules += ['355', '355.4', '355.5']
         priority_rules.extend(['355', '355.4', '355.5'])
+    if re.search(r'交换|互换|镜中幻影', text):
+        topic_rules += ['447', '447.1']
+        priority_rules.extend(['447', '447.1'])
     if re.search(r'符文|法力|资源|费用',text): topic_rules += ['164.2.a','813.2','430.2','430.2.a','430.3','204.4.b.1','445.2.c','316.3']
     if re.search(r'然后|随后|之间',text) and re.search(r'响应|反应|优先',text):
         topic_rules += ['340.1','312.1.b']
