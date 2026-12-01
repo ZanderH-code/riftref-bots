@@ -2523,9 +2523,19 @@ class Bot:
         self._LAST_DATA_CHECK = now
         try:
             import card_mentions as _cm
+            import referee as _ref
             import riftsearch as _rs
             if _rs.reload_if_changed():
                 _cm.reload_if_changed()
+                global MIGRATED_DATA, CARD_CODES
+                MIGRATED_DATA = _rs.DATA
+                CARD_CODES = {
+                    str(c.get('publicCode') or c.get('code') or '').casefold()
+                    for c in (_rs.DATA.get('cards') or [])
+                    if c.get('publicCode') or c.get('code')
+                }
+                if hasattr(_ref, '_CORE_RULEBOOK_TEXT'):
+                    _ref._CORE_RULEBOOK_TEXT = None
                 return True
         except Exception as error:
             LOG.warning('资料热重载异常，继续使用当前版本: %s', type(error).__name__)
@@ -3219,7 +3229,12 @@ class Bot:
             if not question:
                 return web.json_response({'error': 'empty question'}, status=400)
             self.maybe_reload_data()
-            model_router = self.current_model_router() if hasattr(self, 'current_model_router') else None
+            model_router = ModelRouter(
+                self.credentials.get('LLM_MODEL', ''),
+                self.credentials.get('LLM_FALLBACK_MODELS', ''),
+                reasoning_effort=self.credentials.get('LLM_REASONING_EFFORT') or None,
+                reasoning_effort_policies=self.credentials.get('LLM_REASONING_EFFORT_POLICIES') or None,
+            )
             try:
                 async with self.model_gate:
                     judge = Judge(
@@ -3245,7 +3260,10 @@ class Bot:
                         total_limit=INITIAL_EVIDENCE_LIMIT,
                         search_tool=migrated_search,
                     )
-                    ans = await judge.reply(question, initial_evidence=evidence)
+                    ans = await asyncio.wait_for(
+                        judge.reply(question, initial_evidence=evidence),
+                        timeout=175,
+                    )
                 if ans is None:
                     return web.json_response({'error': 'empty answer'}, status=502)
                 if hasattr(ans, 'body'):
@@ -3254,7 +3272,14 @@ class Bot:
                     text = format_ruling_answer(ans.body, sources, max_sources=4, include_sources=True)
                 else:
                     text = str(ans)
-                return web.json_response({'text': text, 'type': type(ans).__name__})
+                return web.json_response({
+                    'text': text,
+                    'type': type(ans).__name__,
+                    'effort': model_router.reasoning_effort_for(model_router.current_model, 'reply'),
+                })
+            except asyncio.TimeoutError:
+                LOG.warning('judge bridge 超时 (175s)')
+                return web.json_response({'error': 'timeout'}, status=504)
             except Exception as error:
                 LOG.warning('judge bridge 异常: %s', type(error).__name__)
                 return web.json_response({'error': type(error).__name__}, status=502)

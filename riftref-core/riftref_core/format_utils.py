@@ -1,8 +1,11 @@
 """Shared answer formatting: sequential citation renumbering & 3-section layout."""
 import re
 
-_CITATION_BRACKET = re.compile(r'\[(\d+(?:\s*,\s*\d+)*)\]')
+_CITATION_BRACKET = re.compile(r'(?<!!)\[(\d+(?:\s*(?:,|-)\s*\d+)*)\]')
 _DISCLAIMER_SPLIT = re.compile(r'[；;，,]\s*(若(?:你)?指(?:的是)?其他[^。！？\n]*[。！？]?)')
+_PREAMBLE_LINE = re.compile(
+    r'^(?:本次只按已确认卡牌|已确认卡牌|注：|[^\n]{1,20}按[A-Za-z\u4e00-\u9fff]+域理解为|这里将[^\n]{1,30}认定为)'
+)
 
 
 def renumber_citations(body, sources=None):
@@ -34,14 +37,22 @@ def renumber_citations(body, sources=None):
     order = []
 
     def _replace(match):
-        nums = [int(n.strip()) for n in match.group(1).split(',') if n.strip().isdigit()]
+        nums = []
+        for part in re.split(r'\s*,\s*', match.group(1)):
+            bounds = re.fullmatch(r'(\d+)\s*-\s*(\d+)', part.strip())
+            if bounds:
+                start, end = int(bounds.group(1)), int(bounds.group(2))
+                if start <= end and (end - start) <= 50:
+                    nums.extend(range(start, end + 1))
+            elif part.strip().isdigit():
+                nums.append(int(part.strip()))
         mapped = []
         for n in nums:
             if n not in mapping:
                 mapping[n] = len(order) + 1
                 order.append(n)
             mapped.append(str(mapping[n]))
-        return '[' + ', '.join(mapped) + ']'
+        return '[' + ', '.join(mapped) + ']' if mapped else match.group(0)
 
     new_body = _CITATION_BRACKET.sub(_replace, body)
     ordered_sources = []
@@ -58,14 +69,20 @@ def format_ruling_answer(body, sources=None, *, max_sources=4, include_sources=T
     if not lines:
         return new_body.strip()
 
-    conclusion = lines[0]
-    rest = lines[1:]
-    note = ''
+    preamble_notes = []
+    idx = 0
+    while idx < len(lines) - 1 and _PREAMBLE_LINE.search(lines[idx]):
+        preamble_notes.append(lines[idx])
+        idx += 1
+
+    conclusion = lines[idx]
+    rest = lines[idx + 1:]
+    notes = list(preamble_notes)
 
     # Move inline "若指其他版本请告知" disclaimer out of the headline conclusion
     m = _DISCLAIMER_SPLIT.search(conclusion)
     if m:
-        note = m.group(1).strip()
+        notes.append(m.group(1).strip())
         conclusion = (conclusion[:m.start()] + conclusion[m.end():]).strip()
         if conclusion and conclusion[-1] not in '。！？':
             conclusion += '。'
@@ -76,8 +93,8 @@ def format_ruling_answer(body, sources=None, *, max_sources=4, include_sources=T
     parts = [conclusion]
     if rest:
         parts.append('【结算依据】\n' + '\n'.join(rest))
-    if note:
-        parts.append('注：' + note)
+    if notes:
+        parts.append('注：' + ' '.join(n.removeprefix('注：').strip() for n in notes))
 
     if include_sources and ordered_sources:
         src_lines = []

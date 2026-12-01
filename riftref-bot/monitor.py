@@ -21,6 +21,9 @@ def problems():
     if os.environ.get("RIFTREF_SEARCH_API", "").strip().lower() != "inprocess":
         if not read_health("http://127.0.0.1:8091/v1/health"):
             result.append("资料查询服务异常")
+    bridge_health = os.environ.get("JUDGE_BRIDGE_HEALTH_URL", "http://127.0.0.1:8092/v1/health").strip()
+    if bridge_health and not read_health(bridge_health):
+        result.append("共享裁判桥接服务异常")
     return result
 
 

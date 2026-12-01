@@ -1016,6 +1016,9 @@ def retrieve_multi_source_evidence(question, total_limit=6, search_tool=None):
         topic_rules += ['142.4.b','323.4']
         priority_rules.extend(['142.4.b','323.4'])
     if re.search(r'移动|开环|闭环|控制权',text): topic_rules += ['331.1','331.2','323.5','323.6.a','811.1.d.3']
+    if re.search(r'移动', text) and re.search(r'打出|指定|选择|目的地|终点|目标', text):
+        topic_rules += ['355', '355.4', '355.5']
+        priority_rules.extend(['355', '355.4', '355.5'])
     if re.search(r'符文|法力|资源|费用',text): topic_rules += ['164.2.a','813.2','430.2','430.2.a','430.3','204.4.b.1','445.2.c','316.3']
     if re.search(r'然后|随后|之间',text) and re.search(r'响应|反应|优先',text):
         topic_rules += ['340.1','312.1.b']
@@ -1042,6 +1045,28 @@ def retrieve_multi_source_evidence(question, total_limit=6, search_tool=None):
         topic_rules += list(conquer_rules)
     if re.search(r'眩晕|移动|待命|隐藏',text):
         add('site_index',query=text+' 中文',limit=3)
+    # Expand parent section (e.g. 355.4 -> 355) and adjacent sibling core rules
+    # (e.g. 355.5 -> 355.4, 355.6) so timing context and nearby prerequisites
+    # in the same subsection are not missed.
+    _seen_rule_nums = set()
+    _neighbor_nums = []
+    for _item in list(found):
+        if _item.get('kind') != 'Rule':
+            continue
+        _m = re.search(r'(?<!\d)(\d{3})\.(\d+)(?!\.\d)', str(_item.get('title', '')))
+        if not _m:
+            continue
+        _sec, _sub = _m.group(1), int(_m.group(2))
+        _seen_rule_nums.add(f'{_sec}.{_sub}')
+        if _sec not in _seen_rule_nums and _sec not in _neighbor_nums:
+            _neighbor_nums.append(_sec)
+        for _delta in (-1, 1):
+            if _sub + _delta >= 1:
+                _cand = f'{_sec}.{_sub + _delta}'
+                if _cand not in _seen_rule_nums and _cand not in _neighbor_nums:
+                    _neighbor_nums.append(_cand)
+    for _sib in _neighbor_nums[:8]:
+        add('rule', rule_number=_sib, limit=1)
     if not found:
         add('site_index',query=text,limit=4)
         add(None,query=text,limit=3)
@@ -1129,6 +1154,15 @@ def retrieve_multi_source_evidence(question, total_limit=6, search_tool=None):
                 break
             keep.pop(victim)
         final=keep+mandatory
+    hard_cap=max(total_limit+6, 20)
+    if len(final)>hard_cap:
+        # Preserve all protected items (confirmed cards, errata, mechanism rules) first.
+        def _ekey(it):
+            return (it.get('href') or it.get('source_url') or it.get('url')
+                    or (it.get('kind'), it.get('code'), it.get('title')))
+        must_keep=[it for it in final if _ekey(it) in protected_keys]
+        others=[it for it in final if _ekey(it) not in protected_keys]
+        final=must_keep+others[:max(0, hard_cap-len(must_keep))]
     return drop_unconfirmed_same_base(final, text, cards)
 
 

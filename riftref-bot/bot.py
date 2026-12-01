@@ -318,6 +318,7 @@ async def handle_message(event: MessageEvent):
         quoted = quoted.strip()
         if quoted and quoted not in text:
             text = f"{quoted}\n{text}".strip()
+    referee.maybe_reload_data()
     set_interaction(effective_text=text)
     card_match = re.match(r"^\s*查卡\s*(.*?)\s*$", text)
     if card_match:
@@ -373,17 +374,25 @@ async def handle_message(event: MessageEvent):
         await send_logged("收到，正在确认问题范围并查阅资料，请稍等。")
         in_scope = await run_model_work(referee.classify_question, text, True)
         if isinstance(in_scope, ModelFailure):
-            set_interaction(result="model_unavailable", **model_failure_fields(in_scope))
-            await send_logged("暂时无法确认问题范围：" + model_failure_message(in_scope))
-            return
+            if os.environ.get("JUDGE_BRIDGE_URL", "http://127.0.0.1:8092/v1/judge").strip():
+                nonebot.logger.warning("local classify failed; proceeding to shared judge bridge")
+                in_scope = True
+            else:
+                set_interaction(result="model_unavailable", **model_failure_fields(in_scope))
+                await send_logged("暂时无法确认问题范围：" + model_failure_message(in_scope))
+                return
         if isinstance(in_scope, tuple):
             in_scope, model_role = in_scope
             if model_role != "primary":
                 set_interaction(model_role=model_role)
         if in_scope is None:
-            set_interaction(result="model_unavailable")
-            await send_logged("暂时无法确认问题范围，请稍后重试。")
-            return
+            if os.environ.get("JUDGE_BRIDGE_URL", "http://127.0.0.1:8092/v1/judge").strip():
+                nonebot.logger.warning("local classify returned None; proceeding to shared judge bridge")
+                in_scope = True
+            else:
+                set_interaction(result="model_unavailable")
+                await send_logged("暂时无法确认问题范围，请稍后重试。")
+                return
         if not in_scope:
             set_interaction(result="out_of_scope")
             await send_logged("我只回答符文战场的规则、卡牌、FAQ、勘误和相关裁定问题。")
@@ -493,6 +502,7 @@ async def handle_message(event: MessageEvent):
             await send_logged(f"“{name}”可能指多张卡牌，请确认：\n{choices}\n回复编号或完整卡名继续回答（两分钟内有效）。")
             return
         clear_choice(key)
+    referee.maybe_reload_data()
     set_interaction(effective_text=text)
     answer = None
     if is_question:
@@ -508,7 +518,7 @@ async def handle_message(event: MessageEvent):
                 with urllib.request.urlopen(req, timeout=180) as resp:
                     payload = json.load(resp)
                 t = payload.get("text")
-                return ModelAnswer(t, "primary", "shared-judge") if isinstance(t, str) and t.strip() else None
+                return ModelAnswer(t, "primary") if isinstance(t, str) and t.strip() else None
             try:
                 answer = await asyncio.to_thread(_call_bridge, text)
             except Exception as bridge_err:
