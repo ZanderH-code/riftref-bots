@@ -4,7 +4,7 @@ import re
 _CITATION_BRACKET = re.compile(r'(?<!!)\[(\d+(?:\s*(?:,|-)\s*\d+)*)\]')
 _DISCLAIMER_SPLIT = re.compile(r'[；;，,]\s*(若(?:你)?指(?:的是)?其他[^。！？\n]*[。！？]?)')
 _PREAMBLE_LINE = re.compile(
-    r'^(?:本次只按已确认卡牌|已确认卡牌|注：|[^\n]{1,20}按[A-Za-z\u4e00-\u9fff]+域理解为|这里将[^\n]{1,30}认定为)'
+    r'^(?:本次只按已确认卡牌|已确认卡牌|同句已指明卡名|注：|[^\n]{1,20}按[A-Za-z\u4e00-\u9fff]+域理解为|这里将[^\n]{1,30}认定为)'
 )
 
 

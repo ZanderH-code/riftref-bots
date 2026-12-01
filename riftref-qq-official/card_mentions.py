@@ -682,5 +682,5 @@ def resolve_mentions(text, cards=None, history=None):
                 if len(in_msg) == 1:
                     m['status'] = 'resolved'
                     m['candidates'] = in_msg
-                    m['interpretation'] = '同句已指明卡名'
+                    m['interpretation'] = ''
     return result
