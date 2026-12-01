@@ -518,7 +518,11 @@ async def handle_message(event: MessageEvent):
                 with urllib.request.urlopen(req, timeout=180) as resp:
                     payload = json.load(resp)
                 t = payload.get("text")
-                return ModelAnswer(t, "primary") if isinstance(t, str) and t.strip() else None
+                if (payload.get("type") != "CitationAnswer"
+                        or not isinstance(t, str) or not t.strip()
+                        or "以下是匹配资料" in t or "没有找到匹配资料" in t):
+                    return None
+                return ModelAnswer(t, "primary")
             try:
                 answer = await asyncio.to_thread(_call_bridge, text)
             except Exception as bridge_err:

@@ -39,13 +39,21 @@ def renumber_citations(body, sources=None):
     def _replace(match):
         nums = []
         for part in re.split(r'\s*,\s*', match.group(1)):
-            bounds = re.fullmatch(r'(\d+)\s*-\s*(\d+)', part.strip())
+            token = part.strip()
+            bounds = re.fullmatch(r'(\d+)\s*-\s*(\d+)', token)
             if bounds:
                 start, end = int(bounds.group(1)), int(bounds.group(2))
-                if start <= end and (end - start) <= 50:
+                # Only expand ranges that match valid source_map keys (avoids rewriting years/damage ranges)
+                if (start <= end and (end - start) <= 20 and end < 1000
+                        and (not source_map or (start in source_map and end in source_map))):
                     nums.extend(range(start, end + 1))
-            elif part.strip().isdigit():
-                nums.append(int(part.strip()))
+                else:
+                    return match.group(0)
+            elif token.isdigit():
+                n = int(token)
+                if source_map and n not in source_map:
+                    return match.group(0)
+                nums.append(n)
         mapped = []
         for n in nums:
             if n not in mapping:

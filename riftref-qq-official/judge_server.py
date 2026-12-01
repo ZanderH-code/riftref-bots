@@ -80,12 +80,14 @@ async def create_app():
         await session.close()
 
     async def handle_health(_request):
+        model_ready = bool(creds.get('LLM_BASE_URL') and creds.get('LLM_MODEL'))
         return web.json_response({
-            'status': 'ok',
+            'status': 'ok' if model_ready else 'degraded',
+            'model_ready': model_ready,
             'revision': riftsearch.DATA_SOURCE.get('revision'),
             'model': creds.get('LLM_MODEL', ''),
             'effort': creds.get('LLM_REASONING_EFFORT', ''),
-        })
+        }, status=200 if model_ready else 503)
 
     async def handle_judge(request):
         try:
