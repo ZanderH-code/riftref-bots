@@ -44,8 +44,8 @@ def renumber_citations(body, sources=None):
             if bounds:
                 start, end = int(bounds.group(1)), int(bounds.group(2))
                 # Only expand ranges that match valid source_map keys (avoids rewriting years/damage ranges)
-                if (start <= end and (end - start) <= 20 and end < 1000
-                        and (not source_map or (start in source_map and end in source_map))):
+                if (source_map and start in source_map and end in source_map
+                        and start <= end and (end - start) <= 20 and end < 1000):
                     nums.extend(range(start, end + 1))
                 else:
                     return match.group(0)
