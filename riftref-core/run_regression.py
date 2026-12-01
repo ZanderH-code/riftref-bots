@@ -33,6 +33,12 @@ CASES = [
         "must_contain": ["打出", "结算"],
         "must_not_contain": [],
     },
+    {
+        "id": "lillia-mirror-image-farsight",
+        "question": "玩家A操控远见面具和莉莉娅 仙灵小鹿，A的回合中，他移动莉莉娅进攻对手7战力防守的战场a，在移动效果和远见面具结算后，打出镜中幻影指定战场a和莉莉娅和基地的精灵，此后无动作。简述结算过程。",
+        "must_contain": ["远见面具", "7"],
+        "must_not_contain": ["同句已指明卡名"],
+    },
 ]
 
 
