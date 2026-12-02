@@ -1168,6 +1168,25 @@ def retrieve_multi_source_evidence(question, total_limit=6, search_tool=None):
         must_keep=[it for it in final if _ekey(it) in protected_keys]
         others=[it for it in final if _ekey(it) not in protected_keys]
         final=must_keep+others[:max(0, hard_cap-len(must_keep))]
+    # Stale rule-number guardrail: flag FAQ citations that no longer exist in current core rules.
+    current_core_codes = {
+        str(c.get('code') or '').strip()
+        for c in (DATA.get('core') or [])
+        if c.get('code')
+    }
+    if current_core_codes:
+        annotated = []
+        for it in final:
+            if it.get('kind') == 'FAQ':
+                faq_refs = re.findall(r'规则\s*(\d{2,3}(?:\.[a-z0-9]+)+)', str(it.get('text', '')), re.I)
+                stale = list(dict.fromkeys(r for r in faq_refs if r not in current_core_codes))
+                if stale:
+                    it = dict(it)
+                    it['text'] = (str(it.get('text', '')).rstrip()
+                                  + f"\n【陈旧编号提醒】该 FAQ 提及的规则编号（{'、'.join(stale)}）"
+                                    "在现行核心规则中已不存在或已重排，引用规则号时请以现行核心规则为准，切勿照抄旧编号。")
+            annotated.append(it)
+        final = annotated
     return drop_unconfirmed_same_base(final, text, cards)
 
 
