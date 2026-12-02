@@ -51,6 +51,12 @@ CASES = [
         "must_contain": ["不能", "811.1.d.3"],
         "must_not_contain": [],
     },
+    {
+        "id": "abandoned-hall-ride-the-wind",
+        "question": "御风从废弃大厅离开加战力吗，还是从别的地方御风到废弃大厅加战力",
+        "must_contain": ["废弃大厅", "驭风而行"],
+        "must_not_contain": ["离开的那次可以加战力"],
+    },
 ]
 
 
