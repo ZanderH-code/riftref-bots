@@ -32,7 +32,7 @@ MAX_REPLY_MAX_TOKENS = 32768
 SEMANTIC_LAYER_TIMEOUT_DEFAULT = 45.0
 SEMANTIC_LAYER_TIMEOUT_MIN = 10.0
 SEMANTIC_LAYER_TIMEOUT_MAX = 60.0
-INITIAL_EVIDENCE_LIMIT = 14
+INITIAL_EVIDENCE_LIMIT = 24
 INITIAL_EVIDENCE_CHARS = 1600
 
 
@@ -1159,7 +1159,7 @@ def retrieve_multi_source_evidence(question, total_limit=6, search_tool=None):
                 break
             keep.pop(victim)
         final=keep+mandatory
-    hard_cap=max(total_limit+6, 20)
+    hard_cap=max(total_limit+8, 32)
     if len(final)>hard_cap:
         # Preserve all protected items (confirmed cards, errata, mechanism rules) first.
         def _ekey(it):
