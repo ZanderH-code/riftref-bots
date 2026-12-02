@@ -22,14 +22,28 @@ DATA_SOURCE=datafiles.load_dataset(ROOT)['source']
 SOURCE_DATA=load_sources(str(ROOT/'data'/'sources.json'))
 
 
+_FTS_INDEX = None
+
+
+def _get_fts_index():
+    global _FTS_INDEX
+    if _FTS_INDEX is None:
+        from riftref_core.fts_search import FieldWeightedFTS
+        _FTS_INDEX = FieldWeightedFTS(DATA.get('items', []))
+    return _FTS_INDEX
+
+
 def reload_if_changed(root=ROOT):
     """Hot-reload DATA and DATA_SOURCE when RIFTREF_DATA_DIR changes."""
-    global DATA, DATA_SOURCE
+    global DATA, DATA_SOURCE, _FTS_INDEX
     reloaded, dataset = datafiles.reload_if_changed(root)
     if not reloaded:
         return False
     DATA = dataset_build.build_search_data(dataset)
     DATA_SOURCE = dataset['source']
+    if _FTS_INDEX is not None:
+        _FTS_INDEX.close()
+        _FTS_INDEX = None
     return True
 
 
@@ -355,6 +369,13 @@ def search(kind=None,query='',card_name='',rule_number='',limit=6,data=None,doma
         candidates=exact if k=='card' else candidates
     number=rule_number or (q if re.fullmatch(r'\d{3}(?:\.[\da-z]+)*',q,re.I) else '')
     terms=_terms(q); ranked=[]
+    if k in ('faq', 'errata') and not card_name and q:
+        fts_kind = 'FAQ' if k == 'faq' else 'Errata'
+        fts_hits = _get_fts_index().search(q, kind=fts_kind, limit=limit)
+        for rank_idx, hit in enumerate(fts_hits):
+            ranked.append((1000 - rank_idx, hit))
+        if len(ranked) >= limit:
+            candidates = []
     allowed_by_code=None
     for x in candidates:
         text=x.get('text','').casefold(); title=(x.get('title','')+' '+x.get('parentTitle','')).casefold(); code=str(x.get('code','')).casefold()
