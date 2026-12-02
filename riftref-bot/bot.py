@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import time
+import urllib.error
 import urllib.request
 import uuid
 
@@ -520,7 +521,10 @@ async def handle_message(event: MessageEvent):
                 t = payload.get("text")
                 if (payload.get("type") != "CitationAnswer"
                         or not isinstance(t, str) or not t.strip()
-                        or "以下是匹配资料" in t or "没有找到匹配资料" in t):
+                        or any(marker in t for marker in (
+                            "以下是匹配资料", "以下为本地匹配资料",
+                            "没有找到匹配资料", "没有找到可引用的本地资料",
+                        ))):
                     return None
                 return ModelAnswer(t, "primary")
             try:

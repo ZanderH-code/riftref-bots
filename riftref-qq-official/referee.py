@@ -1178,7 +1178,7 @@ def retrieve_multi_source_evidence(question, total_limit=6, search_tool=None):
         annotated = []
         for it in final:
             if it.get('kind') == 'FAQ':
-                faq_refs = re.findall(r'规则\s*(\d{2,3}(?:\.[a-z0-9]+)+)', str(it.get('text', '')), re.I)
+                faq_refs = re.findall(r'规则\s*(?:第\s*)?(\d{2,3}(?:\.[a-z0-9]+)+)', str(it.get('text', '')), re.I)
                 stale = list(dict.fromkeys(r for r in faq_refs if r not in current_core_codes))
                 if stale:
                     it = dict(it)

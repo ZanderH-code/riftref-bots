@@ -3262,7 +3262,7 @@ class Bot:
                     )
                     ans = await asyncio.wait_for(
                         judge.reply(question, initial_evidence=evidence),
-                        timeout=175,
+                        timeout=220,
                     )
                 if ans is None:
                     return web.json_response({'error': 'empty answer'}, status=502)

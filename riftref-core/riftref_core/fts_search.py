@@ -81,17 +81,18 @@ class FieldWeightedFTS:
         fts_terms = list(dict.fromkeys(fts_terms))[:12]
 
         candidates = []
-        if fts_terms and self._conn is not None:
+        if fts_terms:
             match_expr = ' OR '.join('"' + t.replace('"', '""') + '"' for t in fts_terms)
             try:
                 with self._lock:
-                    rows = self._conn.execute(
-                        'SELECT idx, bm25(docs, 0.0, 0.0, 4.0, 3.0, 1.0) AS score '
-                        'FROM docs WHERE docs MATCH ? AND kind = ? '
-                        'ORDER BY score ASC LIMIT ?',
-                        (match_expr, kind, max(limit * 4, 20)),
-                    ).fetchall()
-                candidates = [(row[0], -float(row[1])) for row in rows]
+                    if self._conn is not None:
+                        rows = self._conn.execute(
+                            'SELECT idx, bm25(docs, 0.0, 0.0, 4.0, 3.0, 1.0) AS score '
+                            'FROM docs WHERE docs MATCH ? AND kind = ? '
+                            'ORDER BY score ASC LIMIT ?',
+                            (match_expr, kind, max(limit * 4, 20)),
+                        ).fetchall()
+                        candidates = [(row[0], -float(row[1])) for row in rows]
             except sqlite3.Error:
                 candidates = []
 
