@@ -74,7 +74,7 @@ async def create_app():
     creds = load_credentials()
     concurrency = max(1, int(os.getenv('JUDGE_CONCURRENCY', '2')))
     gate = asyncio.Semaphore(concurrency)
-    session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=180))
+    session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=240))
     entries = riftsearch.SOURCE_DATA
 
     async def on_cleanup(_app):
@@ -131,7 +131,7 @@ async def create_app():
                 )
                 ans = await asyncio.wait_for(
                     judge.reply(question, initial_evidence=evidence),
-                    timeout=175,
+                    timeout=220,
                 )
             if ans is None:
                 return web.json_response({'error': 'empty answer'}, status=502)
@@ -146,7 +146,7 @@ async def create_app():
                 'effort': model_router.reasoning_effort_for(model_router.current_model, 'reply'),
             })
         except asyncio.TimeoutError:
-            LOG.warning('judge 请求超时 (175s)')
+            LOG.warning('judge 请求超时 (220s)')
             return web.json_response({'error': 'timeout'}, status=504)
         except Exception as error:
             LOG.warning('judge 请求异常: %s', type(error).__name__)

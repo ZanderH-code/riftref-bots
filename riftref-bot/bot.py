@@ -515,7 +515,7 @@ async def handle_message(event: MessageEvent):
                     headers={"Content-Type": "application/json", "Accept": "application/json"},
                     method="POST",
                 )
-                with urllib.request.urlopen(req, timeout=180) as resp:
+                with urllib.request.urlopen(req, timeout=230) as resp:
                     payload = json.load(resp)
                 t = payload.get("text")
                 if (payload.get("type") != "CitationAnswer"
@@ -525,11 +525,26 @@ async def handle_message(event: MessageEvent):
                 return ModelAnswer(t, "primary")
             try:
                 answer = await asyncio.to_thread(_call_bridge, text)
+                if answer is None:
+                    set_interaction(result="model_unavailable")
+                    answer = "裁判服务返回异常，请稍后重试。"
+            except urllib.error.HTTPError as bridge_http_err:
+                nonebot.logger.warning(f"shared judge bridge HTTP {bridge_http_err.code}")
+                set_interaction(result="model_unavailable")
+                answer = ("问题较复杂，模型推理超时，请稍后重试。"
+                          if bridge_http_err.code == 504 else "裁判服务暂时不可用，请稍后重试。")
+            except TimeoutError:
+                nonebot.logger.warning("shared judge bridge timed out (230s)")
+                set_interaction(result="model_unavailable")
+                answer = "问题较复杂，模型推理超时，请稍后重试。"
             except Exception as bridge_err:
-                nonebot.logger.warning(f"shared judge bridge unavailable ({type(bridge_err).__name__}), falling back to local referee")
-    if answer is None:
-        answer = await (run_model_work(referee.answer, text) if is_question
-                        else asyncio.to_thread(referee.answer, text))
+                nonebot.logger.warning(f"shared judge bridge unavailable ({type(bridge_err).__name__})")
+                set_interaction(result="model_unavailable")
+                answer = "裁判服务暂时不可用，请稍后重试。"
+        else:
+            answer = await run_model_work(referee.answer, text)
+    else:
+        answer = await asyncio.to_thread(referee.answer, text)
     if isinstance(answer, ModelErrorAnswer):
         failure = answer.failure
         set_interaction(result="model_unavailable", **model_failure_fields(failure))
