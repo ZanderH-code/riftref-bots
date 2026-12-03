@@ -19,6 +19,12 @@ import riftsearch
 from model_router import ModelRouter
 from referee import INITIAL_EVIDENCE_LIMIT, Judge, retrieve_multi_source_evidence
 from riftref_core.format_utils import format_ruling_answer
+from riftref_core.mechanism_router import (
+    _CARDS as MECHANISM_CARDS,
+    extra_rule_numbers,
+    format_mechanism_block,
+    route_mechanism_cards,
+)
 
 logging.basicConfig(level=logging.INFO, format='%(levelname)s:%(name)s:%(message)s')
 LOG = logging.getLogger('riftref.judge')
@@ -88,6 +94,7 @@ async def create_app():
             'revision': riftsearch.DATA_SOURCE.get('revision'),
             'model': creds.get('LLM_MODEL', ''),
             'effort': creds.get('LLM_REASONING_EFFORT', ''),
+            'mechanism_cards': len(MECHANISM_CARDS),
         }, status=200 if model_ready else 503)
 
     async def handle_judge(request):
@@ -123,14 +130,20 @@ async def create_app():
                         if name and name not in resolved_names:
                             resolved_names.append(name)
                 search_query = question + (' ' + ' '.join(resolved_names) if resolved_names else '')
+                routed_cards = route_mechanism_cards(question, max_cards=3)
+                extra_rules = extra_rule_numbers(routed_cards)
+                if extra_rules:
+                    search_query = (search_query + ' ' + extra_rules).strip()
                 evidence = await asyncio.to_thread(
                     retrieve_multi_source_evidence,
                     search_query,
                     total_limit=INITIAL_EVIDENCE_LIMIT,
                     search_tool=riftsearch.search,
                 )
+                mech_block = format_mechanism_block(routed_cards)
+                prompt_q = (mech_block + '\n\n问题：' + question) if mech_block else question
                 ans = await asyncio.wait_for(
-                    judge.reply(question, initial_evidence=evidence),
+                    judge.reply(prompt_q, initial_evidence=evidence),
                     timeout=220,
                 )
             if ans is None:
@@ -144,6 +157,7 @@ async def create_app():
                 'text': text,
                 'type': type(ans).__name__,
                 'effort': model_router.reasoning_effort_for(model_router.current_model, 'reply'),
+                'mechanism_cards': [c['id'] for c in routed_cards],
             })
         except asyncio.TimeoutError:
             LOG.warning('judge 请求超时 (220s)')
