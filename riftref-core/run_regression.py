@@ -57,6 +57,12 @@ CASES = [
         "must_contain": ["废弃大厅", "驭风而行"],
         "must_not_contain": ["离开的那次可以加战力"],
     },
+    {
+        "id": "void-gate-divided-damage",
+        "question": "我使用灼热焦土，对虚空之门上的敌方一个3战力单位分配2点伤害，一个4战力单位分配3点伤害。敌方两个单位会被摧毁吗",
+        "must_contain": ["不会"],
+        "must_not_contain": ["两个单位都会被摧毁"],
+    },
 ]
 
 
