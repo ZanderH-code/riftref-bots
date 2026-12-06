@@ -1428,8 +1428,14 @@ class Judge:
                   '使用已确认卡牌事实时引用对应卡面来源；存在勘误时以勘误后的卡面为准并引用对应勘误来源；不得编造或移用来源编号。'
                   '引用卡面原文时必须逐字核对检索资料；资料不完整或无法核实时不要加引号，明确说明以卡面原文为准。'
                   '使用纯文本，不要输出 Markdown 标题、粗体、斜体或代码围栏。')
+        def _faq_prefix(item):
+            kind = str(item.get('kind') or '').lower()
+            parent = str(item.get('parentTitle') or '').lower()
+            if 'faq' in kind or 'faq' in parent:
+                return '[参考FAQ：仅参考规则原理，其假设场面可能与本题不同] '
+            return ''
         if found:
-            initial='\n\n'.join(f"[{i}] {e.get('title','资料')}"+(f"（{e.get('version') or e.get('parentTitle')}）" if e.get('version') or e.get('parentTitle') else '')+f"\n{e.get('text','')[:INITIAL_EVIDENCE_CHARS]}\n来源：{e.get('url') or e.get('source_url','')}" for i,e in enumerate(found,1))
+            initial='\n\n'.join(f"[{i}] {_faq_prefix(e)}{e.get('title','资料')}"+(f"（{e.get('version') or e.get('parentTitle')}）" if e.get('version') or e.get('parentTitle') else '')+f"\n{e.get('text','')[:INITIAL_EVIDENCE_CHARS]}\n来源：{e.get('url') or e.get('source_url','')}" for i,e in enumerate(found,1))
             initial_block = ('初始检索资料（需继续调用 search_riftref 核对）：\n'
                              + initial)
         else:
@@ -1619,7 +1625,7 @@ class Judge:
                     lines=[]
                     for number,item,is_new in added:
                         if is_new:
-                            lines.append(f"[{number}] {item.get('title','资料')}\n{item.get('text','')[:1800]}\n{item.get('source_url',item.get('url',''))}")
+                            lines.append(f"[{number}] {_faq_prefix(item)}{item.get('title','资料')}\n{item.get('text','')[:1800]}\n{item.get('source_url',item.get('url',''))}")
                         else:
                             lines.append(f"[{number}] {item.get('title','资料')}（前文已给出）")
                     local='\n'.join(lines)
