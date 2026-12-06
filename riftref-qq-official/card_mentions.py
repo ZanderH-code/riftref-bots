@@ -379,6 +379,26 @@ def resolve_mentions(text, cards=None, history=None):
     # to disambiguate an identity the sentence already made explicit.
     legend_overrides = {}
     legend_tags = None
+
+    def _legends_for(alias_name, matched_cards):
+        nonlocal legend_tags
+        from referee import champion_tag_aliases, find_legend_mentions
+        if legend_tags is None:
+            legend_tags = champion_tag_aliases(cards)
+        probes = [alias_name]
+        for card in matched_cards:
+            base = (card.get('localizedBaseName') or '').strip()
+            if base and base not in probes:
+                probes.append(base)
+        for probe in probes:
+            legends = [
+                v for _, values in find_legend_mentions(probe + '传奇', cards, legend_tags)
+                for v in values
+            ]
+            if legends:
+                return legends
+        return []
+
     for alias, matches, _ in match_index:
         if not matches:
             continue
@@ -388,11 +408,7 @@ def resolve_mentions(text, cards=None, history=None):
             end = position + len(alias)
             if re.match(r'\s*(?:的\s*)?(?:传奇头|传奇牌|传奇|头)'
                         r'(?!疼|痛|晕|发|部|颅|脑|绪)', text[end:end + 14]):
-                if legend_tags is None:
-                    from referee import champion_tag_aliases, find_legend_mentions
-                    legend_tags = champion_tag_aliases(cards)
-                legends = next((list(values) for _, values in
-                                find_legend_mentions(alias + '传奇', cards, legend_tags)), [])
+                legends = _legends_for(alias, matches)
                 if legends:
                     legend_overrides[alias] = legends
                 break
@@ -431,12 +447,13 @@ def resolve_mentions(text, cards=None, history=None):
                 selected = legend_candidates
             elif color:
                 selected = [c for c in matches if color in c.get('domains', [])]
-            elif len(_dedup(selected)) > 1 and any(alias == (c.get('localizedBaseName') or '').casefold() for c in selected):
-                # Use the existing champion-tag mapping, restricted to the same
-                # base-name alias; explicit colour selections remain unchanged.
-                from referee import champion_tag_aliases, find_legend_mentions
-                tags = champion_tag_aliases(cards)
-                for _, legends in find_legend_mentions(alias + '传奇', cards, tags):
+            elif len(_dedup(selected)) > 1 and any(
+                (c.get('localizedBaseName') or '').strip() for c in selected
+            ):
+                # Include the champion's Legend card for both canonical base names
+                # and Chinese nicknames (e.g. 剑姬 -> 菲奥娜 -> 无双剑姬).
+                legends = _legends_for(alias, selected)
+                if legends:
                     selected = list(selected) + legends
             candidates = _dedup(selected)
             # Alternate printings share one display name and are one card for
