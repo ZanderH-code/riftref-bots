@@ -1355,7 +1355,7 @@ class Judge:
                      round((time.monotonic() - started) * 1000, 1))
             return None
 
-    async def reply(self, query, initial_evidence=None):
+    async def reply(self, query, initial_evidence=None, context_prefix=''):
         query = re.sub(r'<@!?[^>]+>|<faceType=[^>]*>', '', query, flags=re.I).strip()[:2000]
         if not query or query.casefold() in ('帮助', '/help', 'help'):
             return await asyncio.to_thread(answer, query, self.entries)
@@ -1466,6 +1466,8 @@ class Judge:
         battle_block = battle_sequence_block(query)
         reaction_block = reaction_timing_block(query)
         initial_user = ('问题：\n' + query + '\n\n' + initial_block)
+        if context_prefix:
+            initial_user = str(context_prefix).strip() + '\n\n' + initial_user
         if mechanism_block:
             initial_user += '\n\n' + mechanism_block
         if battle_block:

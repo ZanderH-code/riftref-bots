@@ -152,9 +152,8 @@ async def create_app():
                 mech_block = format_mechanism_block(routed_cards)
                 rules_block = format_rule_excerpts(adjacent_rules)
                 prefix = '\n\n'.join(b for b in (mech_block, rules_block, RIFTBOUND_VS_MTG_CORE_TABLE) if b)
-                prompt_q = (prefix + '\n\n问题：' + question) if prefix else question
                 ans = await asyncio.wait_for(
-                    judge.reply(prompt_q, initial_evidence=evidence),
+                    judge.reply(question, initial_evidence=evidence, context_prefix=prefix),
                     timeout=220,
                 )
             if ans is None:
