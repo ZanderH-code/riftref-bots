@@ -1,8 +1,11 @@
 """In-memory SQLite FTS5 index over Riftbound Core Rules for adjacent top-k excerpts."""
 from __future__ import annotations
 
+import json
+import os
 import re
 import sqlite3
+from pathlib import Path
 
 _RULE_NUM_RE = re.compile(r'^规则\s+(\d+(?:\.[0-9a-zA-Z]+)*)')
 _CJK_TOKEN_RE = re.compile(r'[\u4e00-\u9fff]{2,}|[a-zA-Z0-9.]{2,}')
@@ -40,14 +43,21 @@ def _extract_query_terms(text: str, limit: int = 16) -> list[str]:
 class RuleExcerptIndex:
     """Fast (~1ms) FTS5 index over all core rules, returning adjacent excerpts + parent clauses."""
 
-    def __init__(self, entries: list[dict]):
+    def __init__(self, entries: list[dict] | None = None, data_dir: str | Path | None = None):
         self.by_num: dict[str, str] = {}
         self._conn = sqlite3.connect(':memory:', check_same_thread=False)
         self._conn.execute(
             'CREATE VIRTUAL TABLE rules_fts USING fts5(rule_num UNINDEXED, body, tokenize="unicode61")'
         )
+        source_items = list(entries or [])
+        if not any(_RULE_NUM_RE.match(str(e.get('title') or '')) for e in source_items[:200]):
+            d = Path(data_dir or os.environ.get('RIFTREF_DATA_DIR') or '/home/ubuntu/riftref-data/current')
+            site_search = d / 'site-search.zh-CN.json'
+            if site_search.is_file():
+                raw = json.loads(site_search.read_text(encoding='utf-8'))
+                source_items = raw if isinstance(raw, list) else (raw.get('items') or raw.get('entries') or [])
         rows = []
-        for e in entries or []:
+        for e in source_items:
             title = str(e.get('title') or '')
             m = _RULE_NUM_RE.match(title)
             if not m:
