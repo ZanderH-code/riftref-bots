@@ -1420,6 +1420,11 @@ class Referee:
         return None
 
     def classify_question(self, question, with_metadata=False):
+        q_text = str(question or "").strip()
+        # Fast-path ALLOW when question mentions LoL/Riftbound card/stat interaction (not deckbuilding/price)
+        if q_text and not re.search(r"构筑|卡组搭配|强度分析|推荐卡组|买什么|多少钱|价格|天气|写代码|翻译", q_text):
+            if re.search(r"千尾|纳什男爵|大龙|小鱼人|战力|减攻|-\d|\+\d|buff|结算|触发|打出|待命|放逐|摧毁|死后|战场|基地|符文", q_text, re.I):
+                return (True, "primary") if with_metadata else True
         api, key, model, fallback_models, local_magpie, configured, valid, primary_reasoning = model_service_config()
         if not valid:
             return None
