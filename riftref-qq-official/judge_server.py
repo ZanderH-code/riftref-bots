@@ -21,6 +21,7 @@ from referee import INITIAL_EVIDENCE_LIMIT, Judge, retrieve_multi_source_evidenc
 from riftref_core.format_utils import format_ruling_answer
 from riftref_core.mechanism_router import (
     _CARDS as MECHANISM_CARDS,
+    RIFTBOUND_VS_MTG_CORE_TABLE,
     extra_rule_numbers,
     format_mechanism_block,
     route_mechanism_cards,
@@ -150,7 +151,7 @@ async def create_app():
                 )
                 mech_block = format_mechanism_block(routed_cards)
                 rules_block = format_rule_excerpts(adjacent_rules)
-                prefix = '\n\n'.join(b for b in (mech_block, rules_block) if b)
+                prefix = '\n\n'.join(b for b in (mech_block, rules_block, RIFTBOUND_VS_MTG_CORE_TABLE) if b)
                 prompt_q = (prefix + '\n\n问题：' + question) if prefix else question
                 ans = await asyncio.wait_for(
                     judge.reply(prompt_q, initial_evidence=evidence),

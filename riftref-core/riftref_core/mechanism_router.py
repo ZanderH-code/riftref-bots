@@ -10,8 +10,7 @@ CARDS_PATH = Path(__file__).resolve().parent / 'mechanism_cards.json'
 # Generic card-text regexes (match official Riftbound wording across all sets, not card names)
 CARD_TEXT_PATTERNS: dict[str, list[str]] = {
     'spell-played-after-resolution': [
-        r'当你打出(?:一张|此)?(?:法术|卡牌)时',
-        r'每当你打出(?:一张|此)?(?:法术|卡牌)时',
+        r'打出(?:一张|一个|此)?(?:法术|卡牌)时',
     ],
     'divided-extra-damage': [
         r'在多名.{0,10}之间分摊',
@@ -26,16 +25,29 @@ CARD_TEXT_PATTERNS: dict[str, list[str]] = {
         r'将.{0,12}移动至',
     ],
     'swap-is-move-and-cleanup-timing': [
-        r'交换.{0,12}位置',
+        r'(?:交换|互换).{0,6}位置',
     ],
     'hidden-source-leaves-play': [
         r'\{\{待命\}\}|\[待命\]',
     ],
     'replacement-prevents-destroy-trigger': [
-        r'改为将其(?:召回|放逐|返回)',
+        r'改为.{0,10}(?:召回|放逐|返回)',
         r'代替.{0,8}被摧毁',
     ],
 }
+
+# Compact 8-line atomic table of verified Riftbound != MTG rules (every line bound to a rule number)
+RIFTBOUND_VS_MTG_CORE_TABLE = (
+    '【符文战场核心差异速查（每条均对应现行规则号，严禁套用万智牌直觉）】\n'
+    '- 359.3.e.10：法术须【结算完毕】才算完成打出，“当你打出法术/卡牌时”晚于该法术结算（≠MTG 施放即触发）。\n'
+    '- 715.3 / 715.4.a：分摊伤害获得额外+1 时，+1 加进总分摊池一次（如 5+1=6），不是每个目标各+1。\n'
+    '- 355.2.b：效果明确指示将单位打出到某处战场时，该战场变为有效位置；但任何情况下都不能打出到非控制者的基地。\n'
+    '- 355.4：能够移动单位的法术/技能，在打出确认阶段就须选定移动终点，不等结算时再选。\n'
+    '- 359.3.f.2：能力文本中的“此处”按结算时来源所在位置检查；来源已离场/回手则“此处”引用失效。\n'
+    '- 811.1.d.3.a：待命牌的打出效果结算时若来源已离场，无法引用其原待命战场，目标指定失效。\n'
+    '- 370.1.a.1：替换效果（改为召回/放逐等）取代原摧毁事件，原摧毁未发生，不触发“被摧毁时”。\n'
+    '- 191.2 / 337.1：常驻牌确认即进场；结算期间被指示打出另一张牌先以待处理项目入链，待当前效果结束后再依次确认。'
+)
 
 
 def load_mechanism_cards() -> list[dict]:
