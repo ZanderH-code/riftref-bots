@@ -25,6 +25,7 @@ from riftref_core.mechanism_router import (
     format_mechanism_block,
     route_mechanism_cards,
 )
+from riftref_core.rule_excerpt_index import RuleExcerptIndex, format_rule_excerpts
 
 logging.basicConfig(level=logging.INFO, format='%(levelname)s:%(name)s:%(message)s')
 LOG = logging.getLogger('riftref.judge')
@@ -82,6 +83,7 @@ async def create_app():
     gate = asyncio.Semaphore(concurrency)
     session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=240))
     entries = riftsearch.SOURCE_DATA
+    rule_index = RuleExcerptIndex(entries)
 
     async def on_cleanup(_app):
         await session.close()
@@ -95,6 +97,7 @@ async def create_app():
             'model': creds.get('LLM_MODEL', ''),
             'effort': creds.get('LLM_REASONING_EFFORT', ''),
             'mechanism_cards': len(MECHANISM_CARDS),
+            'rules_fts_count': len(rule_index),
         }, status=200 if model_ready else 503)
 
     async def handle_judge(request):
@@ -130,18 +133,25 @@ async def create_app():
                         if name and name not in resolved_names:
                             resolved_names.append(name)
                 search_query = question + (' ' + ' '.join(resolved_names) if resolved_names else '')
-                routed_cards = route_mechanism_cards(question, max_cards=3)
-                extra_rules = extra_rule_numbers(routed_cards)
-                if extra_rules:
-                    search_query = (search_query + ' ' + extra_rules).strip()
                 evidence = await asyncio.to_thread(
                     retrieve_multi_source_evidence,
                     search_query,
                     total_limit=INITIAL_EVIDENCE_LIMIT,
                     search_tool=riftsearch.search,
                 )
+                # Second-pass routing using BOTH question and retrieved card texts
+                routed_cards = route_mechanism_cards(question, evidence=evidence, max_cards=3)
+                pinned_rules = extra_rule_numbers(routed_cards)
+                adjacent_rules = rule_index.retrieve(
+                    question,
+                    evidence=evidence,
+                    pinned_rules=pinned_rules,
+                    top_k=6,
+                )
                 mech_block = format_mechanism_block(routed_cards)
-                prompt_q = (mech_block + '\n\n问题：' + question) if mech_block else question
+                rules_block = format_rule_excerpts(adjacent_rules)
+                prefix = '\n\n'.join(b for b in (mech_block, rules_block) if b)
+                prompt_q = (prefix + '\n\n问题：' + question) if prefix else question
                 ans = await asyncio.wait_for(
                     judge.reply(prompt_q, initial_evidence=evidence),
                     timeout=220,
@@ -158,6 +168,7 @@ async def create_app():
                 'type': type(ans).__name__,
                 'effort': model_router.reasoning_effort_for(model_router.current_model, 'reply'),
                 'mechanism_cards': [c['id'] for c in routed_cards],
+                'adjacent_rules': [num for num, _ in adjacent_rules],
             })
         except asyncio.TimeoutError:
             LOG.warning('judge 请求超时 (220s)')
