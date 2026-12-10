@@ -143,7 +143,7 @@ def _is_live(event):
 
 
 _VENUE_SPLIT_RE = re.compile(
-    r"(?i)\b(?:rd|road|ave|av|avenue|blvd|boulevard|st|street|dr|drive|way|ln|lane|pkwy|parkway)\b\.?\s+"
+    r"(?i)\b(?:rd|road|ave|avenue|blvd|boulevard|st|street|dr|drive|way|ln|lane|pkwy|parkway)\b\.?\s+"
 )
 
 
