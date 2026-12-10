@@ -29,10 +29,15 @@ class ConfigError(Exception):
 class Account:
     screen_name: str
     user_id: str = ""
-    group_id: int = 0
+    group_ids: tuple[int, ...] = ()
+    alert_group_id: int = 0
     include_replies: bool = False
     include_retweets: bool = False
     lang: str = "en"
+
+    @property
+    def group_id(self):
+        return self.group_ids[0] if self.group_ids else 0
 
 
 @dataclass(frozen=True)
@@ -82,15 +87,42 @@ def _rss_base_url(value):
     return value
 
 
+def _parse_group_id(value, label):
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise ConfigError("%s must be an integer > 0" % label)
+    return value
+
+
+def _parse_group_ids(raw, screen_name):
+    if "group_ids" in raw and raw["group_ids"] is not None:
+        raw_ids = raw["group_ids"]
+        if not isinstance(raw_ids, list) or not raw_ids:
+            raise ConfigError("account %s group_ids must be a non-empty list" % screen_name)
+        seen = set()
+        result = []
+        for item in raw_ids:
+            gid = _parse_group_id(item, "account %s group_ids item" % screen_name)
+            if gid not in seen:
+                seen.add(gid)
+                result.append(gid)
+        return tuple(result)
+    gid = _parse_group_id(raw.get("group_id"), "account %s group_id" % screen_name)
+    return (gid,)
+
+
 def _account(raw, index):
     if not isinstance(raw, dict):
         raise ConfigError("account %d must be an object" % index)
     screen_name = raw.get("screen_name")
     if not isinstance(screen_name, str) or not screen_name.strip():
         raise ConfigError("account %d needs a non-empty screen_name" % index)
-    group_id = raw.get("group_id")
-    if isinstance(group_id, bool) or not isinstance(group_id, int) or group_id <= 0:
-        raise ConfigError("account %s needs an integer group_id > 0" % screen_name.strip())
+    clean_name = screen_name.strip()
+    group_ids = _parse_group_ids(raw, clean_name)
+    raw_alert = raw.get("alert_group_id")
+    if raw_alert is None:
+        alert_group_id = group_ids[0]
+    else:
+        alert_group_id = _parse_group_id(raw_alert, "account %s alert_group_id" % clean_name)
     user_id = raw.get("user_id", "")
     if isinstance(user_id, int) and not isinstance(user_id, bool):
         user_id = str(user_id)
@@ -100,9 +132,10 @@ def _account(raw, index):
     if not isinstance(lang, str) or not lang.strip():
         lang = "en"
     return Account(
-        screen_name=screen_name.strip(),
+        screen_name=clean_name,
         user_id=user_id,
-        group_id=group_id,
+        group_ids=group_ids,
+        alert_group_id=alert_group_id,
         include_replies=bool(raw.get("include_replies", False)),
         include_retweets=bool(raw.get("include_retweets", False)),
         lang=lang.strip(),

@@ -8,7 +8,8 @@
     {
       "screen_name": "playriftbound",
       "user_id": "1895617218647388160",
-      "group_id": 123456789,
+      "group_ids": [123456789],
+      "alert_group_id": 123456789,
       "include_replies": false,
       "include_retweets": false,
       "lang": "en"

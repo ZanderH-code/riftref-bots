@@ -692,22 +692,67 @@ def _outbox_attempts_file(directory, name):
     return os.path.join(directory, ".attempts", name + ".json")
 
 
-def _outbox_attempts(directory, name):
+def _outbox_attempt_state(directory, name):
     try:
         with open(_outbox_attempts_file(directory, name), encoding="utf-8") as handle:
-            return int(json.load(handle).get("attempts", 0))
+            data = json.load(handle)
+        if not isinstance(data, dict):
+            return 0, set()
+        attempts = int(data.get("attempts", 0))
+        raw_sent = data.get("sent_groups", [])
+        sent_groups = set()
+        if isinstance(raw_sent, list):
+            for gid in raw_sent:
+                if not isinstance(gid, bool):
+                    try:
+                        val = int(gid)
+                        if val > 0:
+                            sent_groups.add(val)
+                    except (TypeError, ValueError):
+                        pass
+        return attempts, sent_groups
     except (OSError, ValueError, TypeError, AttributeError):
-        return 0
+        return 0, set()
 
 
-def _outbox_set_attempts(directory, name, attempts):
+def _outbox_set_attempt_state(directory, name, attempts, sent_groups=()):
     path = _outbox_attempts_file(directory, name)
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8") as handle:
-            json.dump({"attempts": attempts}, handle)
+            json.dump({"attempts": attempts, "sent_groups": sorted(sent_groups)}, handle)
     except OSError:
         pass
+
+
+def _outbox_group_ids(item):
+    if not isinstance(item, dict):
+        return []
+    raw_ids = item.get("group_ids")
+    if isinstance(raw_ids, list) and raw_ids:
+        seen = set()
+        result = []
+        for raw_gid in raw_ids:
+            if isinstance(raw_gid, bool):
+                return []
+            try:
+                gid = int(raw_gid)
+            except (TypeError, ValueError):
+                return []
+            if gid <= 0:
+                return []
+            if gid not in seen:
+                seen.add(gid)
+                result.append(gid)
+        return result
+    group_id = item.get("group_id")
+    if isinstance(group_id, bool):
+        return []
+    try:
+        gid = int(group_id)
+    except (TypeError, ValueError):
+        return []
+    return [gid] if gid > 0 else []
 
 
 def _outbox_clear_attempts(directory, name):
@@ -778,13 +823,9 @@ async def send_outbox_once(bot, directory):
             _outbox_archive(directory, "failed", path, None)
             _outbox_clear_attempts(directory, name)
             continue
-        group_id = item.get("group_id") if isinstance(item, dict) else None
+        target_groups = _outbox_group_ids(item)
         text = item.get("text") if isinstance(item, dict) else None
-        try:
-            valid_group = not isinstance(group_id, bool) and int(group_id) > 0
-        except (TypeError, ValueError):
-            valid_group = False
-        if not valid_group or not isinstance(text, str) or not text.strip():
+        if not target_groups or not isinstance(text, str) or not text.strip():
             _outbox_archive(directory, "failed", path, item)
             _outbox_clear_attempts(directory, name)
             continue
@@ -799,21 +840,30 @@ async def send_outbox_once(bot, directory):
                     image_data = handle.read()
             except OSError:
                 image_data = None
-        try:
-            if image_data:
-                message = Message(MessageSegment.image(image_data))
-                message += MessageSegment.text("\n" + text + "\n" + source_url)
-            else:
-                message = Message(MessageSegment.text(text + "\n" + source_url))
-            await bot.send_group_msg(group_id=int(group_id), message=message)
-        except Exception:
-            attempts = _outbox_attempts(directory, name) + 1
+        if image_data:
+            message = Message(MessageSegment.image(image_data))
+            message += MessageSegment.text("\n" + text + "\n" + source_url)
+        else:
+            message = Message(MessageSegment.text(text + "\n" + source_url))
+        attempts_so_far, sent_groups = _outbox_attempt_state(directory, name)
+        had_error = False
+        for gid in target_groups:
+            if gid in sent_groups:
+                continue
+            try:
+                await bot.send_group_msg(group_id=gid, message=message)
+                sent_groups.add(gid)
+                _outbox_set_attempt_state(directory, name, attempts_so_far, sent_groups)
+            except Exception:
+                had_error = True
+        if had_error:
+            attempts = attempts_so_far + 1
             if attempts >= OUTBOX_MAX_ATTEMPTS:
                 _outbox_archive(directory, "failed", path, item)
                 _outbox_clear_attempts(directory, name)
                 nonebot.logger.warning(f"x outbox item failed after {attempts} attempts: {name}")
             else:
-                _outbox_set_attempts(directory, name, attempts)
+                _outbox_set_attempt_state(directory, name, attempts, sent_groups)
                 nonebot.logger.warning(f"x outbox item send attempt {attempts} failed: {name}")
             continue
         _outbox_archive(directory, "sent", path, item)
