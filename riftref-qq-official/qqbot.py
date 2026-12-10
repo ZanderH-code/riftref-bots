@@ -267,9 +267,7 @@ def render_card(card, language, details=None):
             effect = f'【{actual}·当前勘误】\n{text}\n来源：{entry.get("sourceTitle") or entry.get("title") or related.get("currentOfficialTextSourceId")}' + (f'（{date}）' if date else '') + '\n卡图可能仍显示旧文本，以此勘误为准。'
         else:
             effect = f'【{actual}·卡库文本】\n{clean(text, "zh" if actual == "中文" else "en") or "暂无效果文字"}'
-            if detail is None:
-                effect += '\n无法核实最新勘误，以上卡库文本仅供参考。'
-            elif related.get('errata') or current or selected.get('hasErrata'):
+            if detail is not None and (related.get('errata') or current or selected.get('hasErrata')):
                 effect += '\n此卡关联勘误，请打开来源核对完整修订文本。'
         image, image_label = card_image_choice(selected, english, label)
         if not image:
@@ -746,14 +744,19 @@ def load_card_image(url, rotate, strict=False):
                 raise ValueError('卡图格式不受支持')
             if rotate and image.height > image.width:
                 image = image.rotate(90, expand=True)
-            image = image.convert('RGB') if image.mode not in ('RGB', 'RGBA') else image
+            # Resize high-res CDN cards (QQ renders at ~315x440) and encode as JPEG
+            # so card images shrink from 1-4MB PNGs to ~60-120KB and load instantly.
+            if max(image.width, image.height) > 960:
+                image.thumbnail((960, 960), Image.Resampling.LANCZOS)
+            if image.mode in ('RGBA', 'LA'):
+                bg = Image.new('RGB', image.size, (18, 18, 18))
+                bg.paste(image, mask=image.split()[-1])
+                image = bg
+            elif image.mode != 'RGB':
+                image = image.convert('RGB')
             output = io.BytesIO()
-            image.save(output, format='PNG', optimize=True)
+            image.save(output, format='JPEG', quality=82, optimize=True, progressive=True)
             result = output.getvalue()
-            if len(result) > CARD_IMAGE_LIMIT and not strict:
-                output = io.BytesIO()
-                image.convert('RGB').save(output, format='JPEG', quality=88, optimize=True)
-                result = output.getvalue()
         if len(result) > CARD_IMAGE_LIMIT:
             raise ValueError('处理后的卡图超过 5 MB')
         return result

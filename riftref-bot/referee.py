@@ -1285,8 +1285,6 @@ class Referee:
                 block = f"【{label}·卡库文本】\n{clean(ability, label) or '暂无效果文字'}"
                 if group.get("errata") or current or card.get("hasErrata"):
                     block += "\n此卡关联勘误，无法确认完整修订文本；请打开链接核对。"
-                if not selected or not details[other]:
-                    block += "\n无法核实最新勘误，以上卡库文本仅供参考。"
             if block not in blocks:
                 blocks.append(block)
         return "\n\n".join(blocks)
