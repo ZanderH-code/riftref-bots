@@ -720,6 +720,11 @@ class Referee:
         bundle = load_data(ROOT / "data")
         files = bundle.files
         self.cards = files["cards-catalog.zh-CN.json"]["cards"]
+        try:
+            from riftref_core.equipment_patch import apply_equipment_zh_patch
+            apply_equipment_zh_patch(self.cards)
+        except Exception:
+            pass
         self.english_cards = {c["id"]: c for c in files["cards-catalog.json"]["cards"]}
         all_items = files["site-search.zh-CN.json"]["items"]
         editions = files["rule-editions.json"]

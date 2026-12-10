@@ -20,8 +20,10 @@ EXTRA_RULE_WORDS = {
 
 def build_search_data(dataset):
     """Derive riftsearch.DATA from a parsed dataset group."""
+    from riftref_core.equipment_patch import apply_equipment_zh_patch
     editions = dataset['rule_editions']
     cards = dataset['cards_zh']['cards']
+    apply_equipment_zh_patch(cards)
     en_cards = dataset['cards']['cards']
     zh = dataset['site_zh']['items']
     en = dataset['site_en']['items']
