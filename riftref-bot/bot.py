@@ -266,12 +266,6 @@ async def handle_message(event: MessageEvent):
         else:
             text = question.replace(name, replacement, 1)
     else:
-        schedule_page = schedule_board.match_command(text)
-        if schedule_page is not None:
-            begin_interaction(event, raw_text, "schedule")
-            schedule_reply = await asyncio.to_thread(schedule_board.render_reply, schedule_page)
-            await send_logged(schedule_reply)
-            return
         page_match = re.fullmatch(r"(?:翻页\s*([0-9]{1,3})?|下一页)", text)
         if page_match:
             listing_choice = pending.get(key)
@@ -309,6 +303,12 @@ async def handle_message(event: MessageEvent):
                 if not any(segment.type == "at" and str(segment.data.get("qq")) == str(event.self_id)
                            and i != reply_index + 1 for i, segment in enumerate(segments)):
                     return
+        schedule_page = schedule_board.match_command(text)
+        if schedule_page is not None:
+            begin_interaction(event, raw_text, "schedule")
+            schedule_reply = await asyncio.to_thread(schedule_board.render_reply, schedule_page)
+            await send_logged(schedule_reply)
+            return
     if interaction.get() is None:
         begin_interaction(event, raw_text, "message")
     if not text:
