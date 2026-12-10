@@ -142,8 +142,41 @@ def _is_live(event):
     return event.get("status") == "live" and event.get("lang") == "en"
 
 
+_VENUE_SPLIT_RE = re.compile(
+    r"(?i)\b(?:rd|road|ave|av|avenue|blvd|boulevard|st|street|dr|drive|way|ln|lane|pkwy|parkway)\b\.?\s+"
+)
+
+
+def _short_location(event, name):
+    city = str(event.get("city") or "").strip()
+    country = str(event.get("country") or "").strip()
+    is_zh = event.get("lang") == "zh"
+
+    if is_zh:
+        if city and city != "待定" and city not in name:
+            return city
+        return ""
+
+    if len(city) > 22:
+        if country and country.casefold() not in name.casefold():
+            return country
+        parts = _VENUE_SPLIT_RE.split(city)
+        tail = parts[-1].strip(" ,.-") if len(parts) > 1 else ""
+        if tail and len(tail) <= 22:
+            return tail
+        return city[:21].rstrip() + "…"
+
+    if city and city != "待定":
+        if city.casefold() in name.casefold() and country and country.casefold() not in name.casefold():
+            return country
+        return city
+
+    if country and country.casefold() not in name.casefold():
+        return country
+    return ""
+
+
 def _event_line(event, start, end, mixed_sources=False):
-    city = str(event.get("city") or event.get("country") or "待定").strip() or "待定"
     name = str(event.get("name") or "")
     is_zh = event.get("lang") == "zh"
     if event.get("lang") != "en":
@@ -151,26 +184,23 @@ def _event_line(event, start, end, mixed_sources=False):
     date_text = _date_text(start, end)
     tag = "[官方] " if (mixed_sources and is_zh) else ""
     prefix = "• %s｜%s" % (date_text, tag)
-    show_city = city != "待定" and city.casefold() not in name.casefold()
-    inline_city = show_city and len(city) <= 22
-    suffix = "（%s）" % city if inline_city else ""
-    first_line = prefix + name + suffix
-    if len(first_line.encode("utf-8")) > 300:
-        ellipsis = "…"
-        budget = 300 - len(prefix.encode("utf-8")) - len(suffix.encode("utf-8"))
-        budget -= len(ellipsis.encode("utf-8"))
-        kept = []
-        used = 0
-        for char in name:
-            size = len(char.encode("utf-8"))
-            if used + size > budget:
-                break
-            kept.append(char)
-            used += size
-        first_line = prefix + "".join(kept).rstrip() + ellipsis + suffix
-    if show_city and not inline_city:
-        return first_line + "\n  地点：" + city
-    return first_line
+    location = _short_location(event, name)
+    suffix = "（%s）" % location if location else ""
+    line = prefix + name + suffix
+    if len(line.encode("utf-8")) <= 300:
+        return line
+    ellipsis = "…"
+    budget = 300 - len(prefix.encode("utf-8")) - len(suffix.encode("utf-8"))
+    budget -= len(ellipsis.encode("utf-8"))
+    kept = []
+    used = 0
+    for char in name:
+        size = len(char.encode("utf-8"))
+        if used + size > budget:
+            break
+        kept.append(char)
+        used += size
+    return prefix + "".join(kept).rstrip() + ellipsis + suffix
 
 
 def _visible_events(data, today):
