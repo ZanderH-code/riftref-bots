@@ -37,7 +37,8 @@ interaction_log = AsyncInteractionLog()
 X_OUTBOX = os.environ.get("X_OUTBOX_DIR") or "/home/ubuntu/riftref-bot/x-outbox"
 X_OUTBOX_HEARTBEAT = "x-heartbeat.json"
 OUTBOX_INTERVAL = 5
-OUTBOX_MAX_ATTEMPTS = 3
+OUTBOX_RETRY_DELAYS = (5, 60, 300)
+OUTBOX_MAX_ATTEMPTS = len(OUTBOX_RETRY_DELAYS) + 1
 outbox_task = None
 outbox_stop = None
 
@@ -697,8 +698,9 @@ def _outbox_attempt_state(directory, name):
         with open(_outbox_attempts_file(directory, name), encoding="utf-8") as handle:
             data = json.load(handle)
         if not isinstance(data, dict):
-            return 0, set()
+            return 0, set(), 0.0
         attempts = int(data.get("attempts", 0))
+        next_retry_at = float(data.get("next_retry_at", 0.0) or 0.0)
         raw_sent = data.get("sent_groups", [])
         sent_groups = set()
         if isinstance(raw_sent, list):
@@ -710,19 +712,32 @@ def _outbox_attempt_state(directory, name):
                             sent_groups.add(val)
                     except (TypeError, ValueError):
                         pass
-        return attempts, sent_groups
+        return attempts, sent_groups, next_retry_at
     except (OSError, ValueError, TypeError, AttributeError):
-        return 0, set()
+        return 0, set(), 0.0
 
 
-def _outbox_set_attempt_state(directory, name, attempts, sent_groups=()):
+def _outbox_set_attempt_state(directory, name, attempts, sent_groups=(), next_retry_at=0.0):
     path = _outbox_attempts_file(directory, name)
+    tmp_path = f"{path}.{os.getpid()}.{uuid.uuid4().hex}.tmp"
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="utf-8") as handle:
-            json.dump({"attempts": attempts, "sent_groups": sorted(sent_groups)}, handle)
-    except OSError:
-        pass
+        payload = {
+            "attempts": attempts,
+            "sent_groups": sorted(sent_groups),
+            "next_retry_at": next_retry_at,
+        }
+        with open(tmp_path, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_path, path)
+    except OSError as error:
+        nonebot.logger.warning(f"x outbox failed to persist attempt state for {name}: {type(error).__name__}")
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
 
 
 def _outbox_group_ids(item):
@@ -815,6 +830,7 @@ async def send_outbox_once(bot, directory):
                     os.unlink(image)
             except OSError:
                 pass
+            _outbox_clear_attempts(directory, name)
             continue
         try:
             with open(path, encoding="utf-8") as handle:
@@ -845,26 +861,42 @@ async def send_outbox_once(bot, directory):
             message += MessageSegment.text("\n" + text + "\n" + source_url)
         else:
             message = Message(MessageSegment.text(text + "\n" + source_url))
-        attempts_so_far, sent_groups = _outbox_attempt_state(directory, name)
+        attempts_so_far, sent_groups, next_retry_at = _outbox_attempt_state(directory, name)
+        now = time.time()
+        if next_retry_at > now:
+            continue
         had_error = False
+        failed_groups = []
         for gid in target_groups:
             if gid in sent_groups:
                 continue
             try:
                 await bot.send_group_msg(group_id=gid, message=message)
                 sent_groups.add(gid)
-                _outbox_set_attempt_state(directory, name, attempts_so_far, sent_groups)
-            except Exception:
+                _outbox_set_attempt_state(directory, name, attempts_so_far, sent_groups, next_retry_at)
+            except Exception as error:
                 had_error = True
+                failed_groups.append(gid)
+                nonebot.logger.warning(
+                    f"x outbox send failed for {name} group={gid}: {type(error).__name__} "
+                    f"(sent_groups={sorted(sent_groups)})"
+                )
         if had_error:
             attempts = attempts_so_far + 1
             if attempts >= OUTBOX_MAX_ATTEMPTS:
                 _outbox_archive(directory, "failed", path, item)
                 _outbox_clear_attempts(directory, name)
-                nonebot.logger.warning(f"x outbox item failed after {attempts} attempts: {name}")
+                nonebot.logger.warning(
+                    f"x outbox item failed after {attempts} attempts: {name} "
+                    f"sent_groups={sorted(sent_groups)} failed_groups={failed_groups}"
+                )
             else:
-                _outbox_set_attempt_state(directory, name, attempts, sent_groups)
-                nonebot.logger.warning(f"x outbox item send attempt {attempts} failed: {name}")
+                delay = OUTBOX_RETRY_DELAYS[min(attempts - 1, len(OUTBOX_RETRY_DELAYS) - 1)]
+                _outbox_set_attempt_state(directory, name, attempts, sent_groups, now + delay)
+                nonebot.logger.warning(
+                    f"x outbox item send attempt {attempts} failed: {name} "
+                    f"next_retry_in={delay}s sent_groups={sorted(sent_groups)} failed_groups={failed_groups}"
+                )
             continue
         _outbox_archive(directory, "sent", path, item)
         _outbox_clear_attempts(directory, name)

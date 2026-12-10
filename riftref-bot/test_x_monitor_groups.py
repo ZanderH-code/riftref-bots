@@ -115,17 +115,56 @@ class TestBotOutboxMultiGroup(unittest.TestCase):
             (Path(tmp) / "12345.json").write_text(json.dumps(item), encoding="utf-8")
 
             fake = FakeBot(fail_once_groups=[715081631])
-            # First cycle: 1026736485 succeeds, 715081631 fails
-            sent_count = asyncio.run(bot_mod.send_outbox_once(fake, tmp))
-            self.assertEqual(sent_count, 0)
-            self.assertEqual([g for g, _ in fake.sent], [1026736485])
-            self.assertTrue((Path(tmp) / "12345.json").exists())
+            with mock.patch("bot.time.time", return_value=1000.0):
+                # First cycle: 1026736485 succeeds, 715081631 fails -> backoff 5s
+                sent_count = asyncio.run(bot_mod.send_outbox_once(fake, tmp))
+                self.assertEqual(sent_count, 0)
+                self.assertEqual([g for g, _ in fake.sent], [1026736485])
+                self.assertTrue((Path(tmp) / "12345.json").exists())
 
-            # Second cycle: only 715081631 is sent, 1026736485 is NOT duplicated
+            with mock.patch("bot.time.time", return_value=1002.0):
+                # Before backoff expires: skipped without retrying
+                sent_count = asyncio.run(bot_mod.send_outbox_once(fake, tmp))
+                self.assertEqual(sent_count, 0)
+                self.assertEqual([g for g, _ in fake.sent], [1026736485])
+
+            with mock.patch("bot.time.time", return_value=1006.0):
+                # After backoff expires: only 715081631 is sent, 1026736485 is NOT duplicated
+                sent_count = asyncio.run(bot_mod.send_outbox_once(fake, tmp))
+                self.assertEqual(sent_count, 1)
+                self.assertEqual([g for g, _ in fake.sent], [1026736485, 715081631])
+                self.assertTrue((Path(tmp) / "sent" / "12345.json").exists())
+
+    def test_multi_group_with_image_and_archive(self):
+        bot_mod = _import_bot()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            img_path = Path(tmp) / "img1.jpg"
+            img_path.write_bytes(b"\xff\xd8\xff\xd9")
+            item = {
+                "id": "img1",
+                "group_id": 1026736485,
+                "group_ids": [1026736485, 715081631],
+                "text": "with image",
+                "image": str(img_path),
+                "source_url": "https://x.com/davetron/status/img1",
+            }
+            (Path(tmp) / "img1.json").write_text(json.dumps(item), encoding="utf-8")
+            fake = FakeBot()
             sent_count = asyncio.run(bot_mod.send_outbox_once(fake, tmp))
             self.assertEqual(sent_count, 1)
             self.assertEqual([g for g, _ in fake.sent], [1026736485, 715081631])
-            self.assertTrue((Path(tmp) / "sent" / "12345.json").exists())
+            self.assertTrue((Path(tmp) / "sent" / "img1.json").exists())
+            self.assertTrue((Path(tmp) / "sent" / "img1.jpg").exists())
+
+    def test_corrupted_attempt_state_falls_back_cleanly(self):
+        bot_mod = _import_bot()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            attempts_dir = Path(tmp) / ".attempts"
+            attempts_dir.mkdir()
+            (attempts_dir / "bad.json.json").write_text("{broken", encoding="utf-8")
+            self.assertEqual(bot_mod._outbox_attempt_state(tmp, "bad.json"), (0, set(), 0.0))
 
     def test_alert_single_group_only(self):
         bot_mod = _import_bot()

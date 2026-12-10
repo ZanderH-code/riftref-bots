@@ -2,6 +2,7 @@
 
 import glob
 import os
+import shutil
 import subprocess
 import tempfile
 import urllib.parse
@@ -9,7 +10,16 @@ import urllib.parse
 from PIL import Image, ImageChops
 
 EMBED_URL = "https://platform.twitter.com/embed/Tweet.html"
-CHROMIUM_GLOB = "/home/ubuntu/.cache/ms-playwright/chromium-*/chrome-linux/chrome"
+PLAYWRIGHT_CACHE = "~/.cache/ms-playwright"
+# Playwright names the folder chrome-linux on x64 and chrome-linux-arm64 on arm64.
+PLAYWRIGHT_GLOBS = (
+    "chromium-*/chrome-linux*/chrome",
+    "chromium_headless_shell-*/chrome-linux*/headless_shell",
+    "chromium_headless_shell-*/chrome-headless-shell-linux*/chrome-headless-shell",
+)
+PATH_NAMES = ("chromium", "chromium-browser", "google-chrome", "google-chrome-stable",
+              "chrome-headless-shell")
+CHROMIUM_ENV = "X_MONITOR_CHROMIUM"
 MIN_CROP_HEIGHT = 120
 MIN_RENDER_HEIGHT = 150
 CROP_PADDING = 20
@@ -20,11 +30,25 @@ class RenderError(Exception):
     pass
 
 
+def _executable(path):
+    return bool(path) and os.path.isfile(path) and os.access(path, os.X_OK)
+
+
 def find_chromium():
-    candidates = [path for path in glob.glob(CHROMIUM_GLOB) if os.path.isfile(path)]
-    if not candidates:
-        raise RenderError("chromium binary not found")
-    return max(candidates, key=os.path.getmtime)
+    """Locate a browser: $X_MONITOR_CHROMIUM, then Playwright's cache, then PATH."""
+    configured = os.environ.get(CHROMIUM_ENV, "").strip()
+    if _executable(configured):
+        return configured
+    cache = os.path.expanduser(os.environ.get("PLAYWRIGHT_BROWSERS_PATH") or PLAYWRIGHT_CACHE)
+    candidates = [path for pattern in PLAYWRIGHT_GLOBS
+                  for path in glob.glob(os.path.join(cache, pattern)) if _executable(path)]
+    if candidates:
+        return max(candidates, key=os.path.getmtime)
+    for name in PATH_NAMES:
+        found = shutil.which(name)
+        if found:
+            return found
+    raise RenderError("chromium binary not found (set chromium_path or %s)" % CHROMIUM_ENV)
 
 
 def _crop_bytes(path):
