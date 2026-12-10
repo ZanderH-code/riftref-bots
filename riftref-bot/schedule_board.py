@@ -145,6 +145,13 @@ def _is_live(event):
 _VENUE_SPLIT_RE = re.compile(
     r"(?i)\b(?:rd|road|ave|avenue|blvd|boulevard|st|street|dr|drive|way|ln|lane|pkwy|parkway)\b\.?\s+"
 )
+_US_STATE_CODES = frozenset({
+    "AL", "AK", "AZ", "AR", "CA", "CO", "CT", "DE", "DC", "FL", "GA", "HI",
+    "ID", "IL", "IN", "IA", "KS", "KY", "LA", "ME", "MD", "MA", "MI", "MN",
+    "MS", "MO", "MT", "NE", "NV", "NH", "NJ", "NM", "NY", "NC", "ND", "OH",
+    "OK", "OR", "PA", "RI", "SC", "SD", "TN", "TX", "UT", "VT", "VA", "WA",
+    "WV", "WI", "WY",
+})
 
 
 def _extract_short_city(city):
@@ -162,6 +169,8 @@ def _extract_short_city(city):
 def _short_location(event, name):
     city = _extract_short_city(str(event.get("city") or "").strip())
     country = str(event.get("country") or "").strip()
+    if country.upper() in _US_STATE_CODES:
+        country = "United States"
     parts = []
     if city:
         parts.append(city)
