@@ -147,32 +147,31 @@ _VENUE_SPLIT_RE = re.compile(
 )
 
 
-def _short_location(event, name):
-    city = str(event.get("city") or "").strip()
-    country = str(event.get("country") or "").strip()
-    is_zh = event.get("lang") == "zh"
-
-    if is_zh:
-        if city and city != "待定" and city not in name:
-            return city
+def _extract_short_city(city):
+    if not city or city == "待定":
         return ""
-
-    if len(city) > 22:
-        if country and country.casefold() not in name.casefold():
-            return country
-        parts = _VENUE_SPLIT_RE.split(city)
-        tail = parts[-1].strip(" ,.-") if len(parts) > 1 else ""
-        if tail and len(tail) <= 22:
-            return tail
-        return city[:21].rstrip() + "…"
-
-    if city and city != "待定":
-        if city.casefold() in name.casefold() and country and country.casefold() not in name.casefold():
-            return country
+    if len(city) <= 22:
         return city
+    parts = _VENUE_SPLIT_RE.split(city)
+    tail = parts[-1].strip(" ,.-") if len(parts) > 1 else ""
+    if tail and len(tail) <= 22:
+        return tail
+    return ""
 
-    if country and country.casefold() not in name.casefold():
-        return country
+
+def _short_location(event, name):
+    city = _extract_short_city(str(event.get("city") or "").strip())
+    country = str(event.get("country") or "").strip()
+    parts = []
+    if city:
+        parts.append(city)
+    if country and all(country.casefold() != p.casefold() for p in parts):
+        parts.append(country)
+    if parts:
+        return ", ".join(parts)
+    raw_city = str(event.get("city") or "").strip()
+    if raw_city and raw_city != "待定":
+        return raw_city[:21].rstrip() + "…"
     return ""
 
 
