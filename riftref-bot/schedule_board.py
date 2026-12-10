@@ -142,42 +142,35 @@ def _is_live(event):
     return event.get("status") == "live" and event.get("lang") == "en"
 
 
-def _event_line(event, start, end):
+def _event_line(event, start, end, mixed_sources=False):
     city = str(event.get("city") or event.get("country") or "待定").strip() or "待定"
     name = str(event.get("name") or "")
+    is_zh = event.get("lang") == "zh"
     if event.get("lang") != "en":
         name = display_name(name)
-    source = "官方公众号" if event.get("lang") == "zh" else "zero.gg"
-    live = _is_live(event)
     date_text = _date_text(start, end)
-    if live:
-        date_text += LIVE_LABEL
-        separator = "· "
-    else:
-        separator = " · "
-    if city != "待定" and city in name:
-        # The rendered name already carries the city (区域公开赛 · 宁波站);
-        # keep it out of the prefix instead of printing it twice.
-        prefix = date_text + separator
-    else:
-        prefix = date_text + separator + city + " · "
-    suffix = " · " + source
-    line = prefix + name + suffix
-    if len(line.encode("utf-8")) <= 300:
-        return line
-    ellipsis = "…"
-    budget = 300 - len(prefix.encode("utf-8")) - len(suffix.encode("utf-8"))
-    budget -= len(ellipsis.encode("utf-8"))
-    kept = []
-    used = 0
-    for char in name:
-        size = len(char.encode("utf-8"))
-        if used + size > budget:
-            break
-        kept.append(char)
-        used += size
-    truncated = "".join(kept).rstrip() + ellipsis
-    return prefix + truncated + suffix
+    tag = "[官方] " if (mixed_sources and is_zh) else ""
+    prefix = "• %s｜%s" % (date_text, tag)
+    show_city = city != "待定" and city.casefold() not in name.casefold()
+    inline_city = show_city and len(city) <= 22
+    suffix = "（%s）" % city if inline_city else ""
+    first_line = prefix + name + suffix
+    if len(first_line.encode("utf-8")) > 300:
+        ellipsis = "…"
+        budget = 300 - len(prefix.encode("utf-8")) - len(suffix.encode("utf-8"))
+        budget -= len(ellipsis.encode("utf-8"))
+        kept = []
+        used = 0
+        for char in name:
+            size = len(char.encode("utf-8"))
+            if used + size > budget:
+                break
+            kept.append(char)
+            used += size
+        first_line = prefix + "".join(kept).rstrip() + ellipsis + suffix
+    if show_city and not inline_city:
+        return first_line + "\n  地点：" + city
+    return first_line
 
 
 def _visible_events(data, today):
@@ -208,18 +201,21 @@ def _visible_events(data, today):
 def _footer(page, total):
     text = "第 %d/%d 页" % (page, total)
     if page < total:
-        text += "，回复 赛程 %d 查看下一页" % (page + 1)
+        text += "，@机器人 赛程 %d 查看下一页" % (page + 1)
     return text
 
 
-def _render_page(prefix, content, page, total):
+def _render_page(prefix, content, page, total, source_line=None):
     lines = list(prefix) + list(content)
+    if source_line:
+        lines.append("")
+        lines.append(source_line)
     if total > 1:
         lines.append(_footer(page, total))
     return "\n".join(lines)
 
 
-def _paginate(lines, prefix, total):
+def _paginate(lines, prefix, total, source_line=None):
     pages = []
     index = 0
     page_number = 1
@@ -227,7 +223,7 @@ def _paginate(lines, prefix, total):
         content = []
         while index < len(lines):
             candidate = content + [lines[index]]
-            text = _render_page(prefix, candidate, page_number, total)
+            text = _render_page(prefix, candidate, page_number, total, source_line)
             if len(text.encode("utf-8")) <= MAX_MESSAGE_BYTES:
                 content = candidate
                 index += 1
@@ -236,19 +232,32 @@ def _paginate(lines, prefix, total):
         if not content:
             content.append(lines[index])
             index += 1
-        pages.append(_render_page(prefix, content, page_number, total))
+        while content and content[0] == "":
+            content.pop(0)
+        while content and content[-1] == "":
+            content.pop()
+        pages.append(_render_page(prefix, content, page_number, total, source_line))
         page_number += 1
     return pages
 
 
-def _paginate_all(lines, prefix):
+def _paginate_all(lines, prefix, source_line=None):
     if not lines:
         return []
     for total in range(1, len(lines) + 2):
-        pages = _paginate(lines, prefix, total)
+        pages = _paginate(lines, prefix, total, source_line)
         if len(pages) == total:
             return pages
-    return _paginate(lines, prefix, len(lines))
+    return _paginate(lines, prefix, len(lines), source_line)
+
+
+def _source_line(visible):
+    labels = []
+    if any(event.get("lang") == "zh" for event, _, _ in visible):
+        labels.append("官方公众号")
+    if any(event.get("lang") != "zh" for event, _, _ in visible):
+        labels.append("zero.gg")
+    return ("数据来源：" + " / ".join(labels)) if labels else None
 
 
 def render(data, page, now):
@@ -259,21 +268,39 @@ def render(data, page, now):
     if not visible:
         return EMPTY_TEXT, 1
 
-    lines = [_event_line(event, start, end) for event, start, end in visible]
+    has_zh = any(event.get("lang") == "zh" for event, _, _ in visible)
+    has_en = any(event.get("lang") != "zh" for event, _, _ in visible)
+    mixed_sources = has_zh and has_en
+
+    live_events = [item for item in visible if _is_live(item[0])]
+    later_events = [item for item in visible if not _is_live(item[0])]
+
+    lines = []
+    if live_events:
+        lines.append("【进行中（%d）】" % len(live_events))
+        lines.extend(_event_line(event, start, end, mixed_sources) for event, start, end in live_events)
+        if later_events:
+            lines.append("")
+            lines.append("【后续赛程（%d）】" % len(later_events))
+            lines.extend(_event_line(event, start, end, mixed_sources) for event, start, end in later_events)
+    else:
+        lines.extend(_event_line(event, start, end, mixed_sources) for event, start, end in later_events)
 
     prefix = ["符文战场近期赛程（共 %d 场）" % len(visible)]
     stale = _stale_line(data, now)
     if stale:
         prefix.append(stale)
+    prefix.append("")
 
-    pages = _paginate_all(lines, prefix)
+    source_line = _source_line(visible)
+    pages = _paginate_all(lines, prefix, source_line)
     total = len(pages)
     try:
         page_number = int(page)
     except (TypeError, ValueError):
         page_number = 0
     if page_number < 1 or page_number > total:
-        return "页码无效，共 %d 页，请回复 赛程 1 到 赛程 %d。" % (total, total), total
+        return "页码无效，共 %d 页，请 @机器人 赛程 1 到 赛程 %d。" % (total, total), total
     return pages[page_number - 1], total
 
 
