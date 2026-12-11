@@ -1008,7 +1008,7 @@ class Bot:
         self.card_history = {}
         from riftref_core.bug_report import RecentContextBuffer
         self.recent_context = RecentContextBuffer()
-        self.bug_report_log = os.environ.get('BUG_REPORT_LOG', str(ROOT / 'logs' / 'bug-reports.jsonl'))
+        self.bug_report_log = os.environ.get('BUG_REPORT_LOG', str(Path(__file__).resolve().parent / 'logs' / 'bug-reports.jsonl'))
         self.model_gate = asyncio.Semaphore(2)
         self.interactions = InteractionLog()
         self.semantic_recognition_stats = []
