@@ -592,6 +592,7 @@ HELP_TEXT = ('可用：查卡 卡名、搜索 关键词或规则编号，或直�
              '查规则：例如“搜索 424.1”或“搜索 眩晕”。\n'
              '直接提问：例如“眩晕的单位能移动吗？”，请尽量说明卡名和局面。\n'
              '语言切换：查卡后两分钟内发送“中文”“英文”或“双语”。\n'
+             '问题反馈：发送“bug 问题描述”记录问题与上下文，便于后续修复。\n'
              '出现候选时：群聊请再次 @机器人并回复编号；私聊直接回复编号。候选两分钟后失效。候选较多时点 下一页 或发送 翻页 N。\n'
              '群聊发送指令时请确认已 @机器人。\n'
              '回复受平台时限限制，长回复可能分段或截断。请核对来源，复杂情况请咨询裁判。')
@@ -1005,6 +1006,9 @@ class Bot:
         self.card_attempted = OrderedDict()
         self.pending = {}
         self.card_history = {}
+        from riftref_core.bug_report import RecentContextBuffer
+        self.recent_context = RecentContextBuffer()
+        self.bug_report_log = os.environ.get('BUG_REPORT_LOG', str(ROOT / 'logs' / 'bug-reports.jsonl'))
         self.model_gate = asyncio.Semaphore(2)
         self.interactions = InteractionLog()
         self.semantic_recognition_stats = []
@@ -2999,6 +3003,26 @@ class Bot:
                 image=None
             elif content.casefold() in ('帮助','/help','help','你好','您好','在吗','在么','hi','hello','嗨','哈喽'):
                 result=HELP_TEXT; image=None; help_menu=True
+            elif (bug_detail := __import__('riftref_core.bug_report', fromlist=['parse_bug_command']).parse_bug_command(content)) is not None:
+                from riftref_core.bug_report import record_bug_report
+                if not bug_detail:
+                    result='请在 bug 后写上具体问题描述，例如：bug 刚刚那题应先结算阿狸。'; image=None
+                else:
+                    chat_key=f'{chat_type}:{target}'
+                    ctx_snapshot=self.recent_context.snapshot(chat_key, limit=5)
+                    report_id, _ = await asyncio.to_thread(
+                        record_bug_report,
+                        log_path=self.bug_report_log,
+                        bot='qq-official',
+                        chat_type=chat_type,
+                        chat_id=target,
+                        user_id=member or target,
+                        message_id=msgid,
+                        detail=bug_detail,
+                        recent_context=ctx_snapshot,
+                        data_revision=str(DATA_SOURCE.get('revision') or ''),
+                    )
+                    result=f'已记录问题反馈（编号 {report_id}），问题描述与近期对话上下文已保存，感谢反馈！'; image=None
             elif content.startswith('查卡 '):
                 language,card_query=card_query_language(content[3:])
                 results=await asyncio.to_thread(migrated_search,'card',card_name=card_query,limit=6)
@@ -3166,6 +3190,16 @@ class Bot:
             response_sent=True
             finish_event={'event':'finish','timestamp':datetime.now(timezone.utc).isoformat(),'chat_type':chat_type,'group_openid':target if typ.startswith('GROUP') else None,'user_openid':member or target,'message_id':msgid,'interaction_id':msgid,'result':'answered','processed_text':result.body if isinstance(result,CitationAnswer) else result,'processing_type':'command' if incoming_content.startswith(('查卡 ','搜索 ')) else 'question','duration_ms':int((time.monotonic()-started)*1000),'selection':selected_choice,'card_resolution':card_resolution}
             finish_event.update(model_router.failure_fields())
+            if __import__('riftref_core.bug_report', fromlist=['parse_bug_command']).parse_bug_command(content) is None:
+                self.recent_context.record(
+                    f'{chat_type}:{target}',
+                    user_id=member or target,
+                    processing_type=finish_event['processing_type'],
+                    query=incoming_content,
+                    reply_preview=str(finish_event['processed_text'] or ''),
+                    result='answered',
+                    duration_ms=finish_event['duration_ms'],
+                )
             await asyncio.to_thread(self.interactions.append, finish_event)
         except Exception as error:
             timed_out=isinstance(error, asyncio.TimeoutError)

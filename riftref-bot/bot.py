@@ -24,6 +24,7 @@ from nonebot.adapters.onebot.v11 import Adapter, Message, MessageEvent, MessageS
 from referee import (ModelAnswer, ModelErrorAnswer, ModelFailure, Referee, model_failure_fields,
                      model_failure_message, split_reply)
 from referee import REPLY_DEADLINE
+from riftref_core.bug_report import RecentContextBuffer, parse_bug_command, record_bug_report
 
 nonebot.init(host="127.0.0.1", port=8080)
 nonebot.get_driver().register_adapter(Adapter)
@@ -31,6 +32,8 @@ referee = Referee()
 matcher = nonebot.on_message(priority=10, block=False)
 pending = {}
 card_listings = {}
+recent_context = RecentContextBuffer()
+BUG_REPORT_LOG = os.environ.get("BUG_REPORT_LOG", str(os.path.join(os.path.dirname(os.path.abspath(__file__)), "logs", "bug-reports.jsonl")))
 MODEL_TOTAL_TIMEOUT = 600
 model_gate = asyncio.Semaphore(2)
 model_deadline = contextvars.ContextVar("model_deadline", default=None)
@@ -108,6 +111,8 @@ async def send_logged(message, *, unconfirmed_on_error=False):
                   status="unconfirmed" if uncertain else "failed", error_type=type(error).__name__)
         raise
     message_id = result.get("message_id") if isinstance(result, dict) else None
+    if text:
+        state.setdefault("_replies", []).append(text[:400])
     log_event("send", sequence=sequence, text=text, images=images,
               status="sent" if message_id is not None else "unconfirmed", message_id=message_id)
     return result
@@ -198,9 +203,21 @@ async def handle(event: MessageEvent):
         try:
             state = interaction.get()
             if state is not None:
-                fields = {k: v for k, v in state.items() if k not in ("interaction_id", "sequence", "started")}
+                fields = {k: v for k, v in state.items() if k not in ("interaction_id", "sequence", "started", "_replies")}
                 fields["duration_ms"] = round((time.monotonic() - state["started"]) * 1000)
                 log_event("finish", **fields)
+                if state.get("processing_type") != "bug_report":
+                    chat_key = f"group:{state['group_id']}" if state.get("group_id") is not None else f"private:{state.get('user_id')}"
+                    reply_preview = "\n".join(state.get("_replies") or ())
+                    recent_context.record(
+                        chat_key,
+                        user_id=state.get("user_id"),
+                        processing_type=state.get("processing_type", ""),
+                        query=state.get("effective_text", ""),
+                        reply_preview=reply_preview,
+                        result=state.get("result", ""),
+                        duration_ms=fields["duration_ms"],
+                    )
         except Exception:
             pass
         interaction.reset(interaction_token)
@@ -310,6 +327,45 @@ async def handle_message(event: MessageEvent):
             begin_interaction(event, raw_text, "schedule")
             schedule_reply = await asyncio.to_thread(schedule_board.render_reply, schedule_page)
             await send_logged(schedule_reply)
+            return
+        bug_detail = parse_bug_command(text)
+        if bug_detail is not None:
+            begin_interaction(event, raw_text, "bug_report")
+            reply_obj = getattr(event, "reply", None)
+            quoted = None
+            if reply_obj and getattr(reply_obj, "message", None):
+                rmsg = reply_obj.message
+                qtext = rmsg.extract_plain_text() if hasattr(rmsg, "extract_plain_text") else str(rmsg)
+                qtext = qtext.strip()
+                if qtext:
+                    quoted = {
+                        "text": qtext[:1500],
+                        "sender_id": str(getattr(getattr(reply_obj, "sender", None), "user_id", "") or ""),
+                        "message_id": str(getattr(reply_obj, "message_id", "") or ""),
+                    }
+            if not bug_detail and not quoted:
+                set_interaction(result="usage_hint")
+                await send_logged("请在 bug 后写上具体问题描述，或先引用出错的机器人回复再 @机器人 bug 补充说明（例如：@机器人 bug 刚刚那题应先结算阿狸）。")
+                return
+            gid = getattr(event, "group_id", None)
+            chat_key = f"group:{gid}" if gid is not None else f"private:{event.user_id}"
+            ctx_snapshot = recent_context.snapshot(chat_key, limit=5)
+            data_rev = getattr(referee, "data_revision", None) or getattr(referee, "data_source", "")
+            report_id, _ = await asyncio.to_thread(
+                record_bug_report,
+                log_path=BUG_REPORT_LOG,
+                bot="onebot",
+                chat_type="group" if gid is not None else "private",
+                chat_id=gid if gid is not None else event.user_id,
+                user_id=event.user_id,
+                message_id=getattr(event, "message_id", None),
+                detail=bug_detail,
+                quoted=quoted,
+                recent_context=ctx_snapshot,
+                data_revision=str(data_rev or ""),
+            )
+            set_interaction(result="recorded", report_id=report_id)
+            await send_logged(f"已记录问题反馈（编号 {report_id}），问题描述与近期对话上下文已保存，感谢反馈！")
             return
     if interaction.get() is None:
         begin_interaction(event, raw_text, "message")
