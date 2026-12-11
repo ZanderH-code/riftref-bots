@@ -43,13 +43,41 @@ def reload_if_changed():
     _RULE_WORDS = built['rule_words']
     _RULE_TEXTS = built['rule_texts']
     _NAME_LENGTHS = built['name_lengths']
+    global _MIN_NAME_LEN, _MAX_NAME_LEN
+    _MIN_NAME_LEN = min(_NAME_LENGTHS) if _NAME_LENGTHS else 0
+    _MAX_NAME_LEN = max(_NAME_LENGTHS) if _NAME_LENGTHS else 0
     _DEFAULT_ALIAS_INDEX = None
     _DEFAULT_MATCH_INDEX = None
     _DEFAULT_PARTIAL_INDEX = None
     looks_like_unknown_card_name.cache_clear()
     return True
+_MIN_NAME_LEN = min(_NAME_LENGTHS) if _NAME_LENGTHS else 0
+_MAX_NAME_LEN = max(_NAME_LENGTHS) if _NAME_LENGTHS else 0
 _QUANTITY = re.compile(r'(?:第)?[零〇一二两三四五六七八九十百千万几数\d]+(?:个|张|名|件|次|回合|阶段|处|张卡|张牌)')
 _FUNCTIONAL = re.compile(r'能否|是否|可以|可否|不能|还能|再|之后|之前|以后|以前|之时|期间|的时候|然后|如果|如何|怎样|什么|多少|吗|呢|(?:后|前|时|中)$')
+_UNKNOWN_LEAD_RE = re.compile(r'^(?:在|于|从|向|往|零|〇|一|二|两|三|四|五|六|七|八|九|十|百|千|万|几|数|\d|张|名|件|个)')
+_SUBJECT_PATTERNS = (
+    re.compile(r'(?:我方|敌方|对方)(?:的)?(?P<name>[一-鿿]{1,12}?)'
+               r'(?=在场|在战场|站在战场|位于战场|被移动|被召唤)'),
+    re.compile(r'(?:^|[，。！？,;；]\s*)(?P<name>[一-鿿]{1,12}?)'
+               r'(?=在场|在战场|站在战场|位于战场|被移动|被召唤)'),
+)
+_CLAUSE_ACTION_RE = re.compile(r'(?:打出|使用|召唤|移动|结算|触发)')
+_CLAUSE_PATTERN = re.compile(r'(?:^|[，,；;])\s*(?P<name>[一-鿿]{2,8}?)'
+                             r'(?=能不能|能否|可否|是否|是不是|会不会|怎么|如何)')
+_LEGEND_SUFFIX_RE = re.compile(r'\s*(?:的\s*)?(?:传奇头|传奇牌|传奇|头)(?!疼|痛|晕|发|部|颅|脑|绪)')
+_COLOR_PREFIX_RE = re.compile(r'[红蓝绿橙黄紫](?:色)?$')
+_PARTIAL_CJK_START_RE = re.compile(r'[一-鿿]')
+_PARTIAL_SUFFIX_OK_RE = re.compile(r'(?:的|吗|呢|了|和|与|及|能|可|会|后|前|时|同时|在场|站在|位于|已经|被|打出|效果|技能|如何|怎么|是什么|有)')
+_PARTIAL_SUBJ_PREFIX_RE = re.compile(r'\s*(?:我方|敌方|对方)(?:的)?\s*')
+_PARTIAL_PRED_RE = re.compile(r'(?:在场|在战场|站在战场|位于战场|的(?:效果|技能|费用))')
+_PARTIAL_UNRESOLVED_PRED_RE = re.compile(r'(?:在场|在战场|站在战场|位于战场|的)')
+_PARTIAL_ACTION_END_RE = re.compile(r'(?:移动|打出|召唤|使用|选择|指定)\s*$')
+_PARTIAL_COORD_PRE_RE = re.compile(r'[、和与及]$')
+_PARTIAL_COORD_POST_RE = re.compile(r'[、和与及]')
+_PARTIAL_ALREADY_RE = re.compile(r'已经(?:被|在场|在战场)')
+_PARTIAL_CLAUSE_PRE_RE = re.compile(r'[，,、;；]\s*$')
+_PARTIAL_CLAUSE_Q_RE = re.compile(r'(?:能|可|会|是否|是不是|怎么|如何|吗|呢)')
 
 
 @lru_cache(maxsize=4096)
@@ -58,9 +86,9 @@ def looks_like_unknown_card_name(phrase):
     if not isinstance(phrase, str):
         return False
     phrase = phrase.strip()
-    if (not phrase or not min(_NAME_LENGTHS) <= len(phrase) <= max(_NAME_LENGTHS)
+    if (not phrase or not _MIN_NAME_LEN <= len(phrase) <= _MAX_NAME_LEN
             or phrase in _RULE_WORDS or _QUANTITY.search(phrase)
-            or re.match(r'^(?:在|于|从|向|往|零|〇|一|二|两|三|四|五|六|七|八|九|十|百|千|万|几|数|\d|张|名|件|个)', phrase)
+            or _UNKNOWN_LEAD_RE.match(phrase)
             or _FUNCTIONAL.search(phrase)):
         return False
     return sum(phrase in text for text in _RULE_TEXTS) < 6
@@ -255,13 +283,7 @@ def _positioned_name_spans(text):
         end = start + len(name)
         if name and name not in generic and looks_like_unknown_card_name(name):
             spans.append((start, end, name))
-    subjects = (
-        re.compile(r'(?:我方|敌方|对方)(?:的)?(?P<name>[一-鿿]{1,12}?)'
-                   r'(?=在场|在战场|站在战场|位于战场|被移动|被召唤)'),
-        re.compile(r'(?:^|[，。！？,;；]\s*)(?P<name>[一-鿿]{1,12}?)'
-                   r'(?=在场|在战场|站在战场|位于战场|被移动|被召唤)'),
-    )
-    for subject in subjects:
+    for subject in _SUBJECT_PATTERNS:
         for match in subject.finditer(text):
             name = match.group('name')
             if (name not in generic and name not in _RULE_WORDS and
@@ -270,10 +292,8 @@ def _positioned_name_spans(text):
                     not any(word in name for word in _RULE_WORDS) and
                     not _QUANTITY.search(name) and looks_like_unknown_card_name(name)):
                 spans.append((*match.span('name'), name))
-    if re.search(r'(?:打出|使用|召唤|移动|结算|触发)', text):
-        clause = re.compile(r'(?:^|[，,；;])\s*(?P<name>[一-鿿]{2,8}?)'
-                            r'(?=能不能|能否|可否|是否|是不是|会不会|怎么|如何)')
-        for match in clause.finditer(text):
+    if _CLAUSE_ACTION_RE.search(text):
+        for match in _CLAUSE_PATTERN.finditer(text):
             name = match.group('name')
             if (not name.startswith(('这张卡', '那张卡', '刚才那张', '这张', '那张', '该卡', '它')) and
                     not any(word in name for word in _RULE_WORDS) and
@@ -287,20 +307,29 @@ def has_unresolved_card_position(text, mentions=()):
     parsed = []
     for mention in mentions:
         needle = mention.get('mention', '')
-        if needle:
-            parsed.extend(match.span() for match in re.finditer(re.escape(needle), text))
+        if needle and needle in text:
+            offset = 0
+            nlen = len(needle)
+            while (pos := text.find(needle, offset)) >= 0:
+                parsed.append((pos, pos + nlen))
+                offset = pos + nlen
     for start, end, _ in _positioned_name_spans(text):
         if not any(start < parsed_end and parsed_start < end for parsed_start, parsed_end in parsed):
             return True
     # A two-character catalog fragment can precede a predicate before any action.
     for part in (_DEFAULT_PARTIAL_INDEX or {}).keys():
-        for match in re.finditer(re.escape(part), text):
-            start, end = match.span()
-            if not looks_like_unknown_card_name(part):
-                continue
+        if part not in text:
+            continue
+        if not looks_like_unknown_card_name(part):
+            continue
+        plen = len(part)
+        offset = 0
+        while (start := text.find(part, offset)) >= 0:
+            end = start + plen
+            offset = start + plen
             prefix, suffix = text[:start], text[end:]
-            subject_start = not prefix.strip(' ，,，') or re.fullmatch(r'\s*(?:我方|敌方|对方)(?:的)?\s*', prefix)
-            if subject_start and re.match(r'(?:在场|在战场|站在战场|位于战场|的)', suffix):
+            subject_start = not prefix.strip(' ，,，') or _PARTIAL_SUBJ_PREFIX_RE.fullmatch(prefix)
+            if subject_start and _PARTIAL_UNRESOLVED_PRED_RE.match(suffix):
                 if not any(start < pe and ps < end for ps, pe in parsed):
                     return True
     return False
@@ -399,36 +428,38 @@ def resolve_mentions(text, cards=None, history=None):
                 return legends
         return []
 
-    for alias, matches, _ in match_index:
-        if not matches:
-            continue
-        offset = 0
-        while (position := folded.find(alias, offset)) >= 0:
-            offset = position + 1
-            end = position + len(alias)
-            if re.match(r'\s*(?:的\s*)?(?:传奇头|传奇牌|传奇|头)'
-                        r'(?!疼|痛|晕|发|部|颅|脑|绪)', text[end:end + 14]):
-                legends = _legends_for(alias, matches)
-                if legends:
-                    legend_overrides[alias] = legends
-                break
+    has_context = bool(_CONTEXT.search(text))
+    color_items = _ALIASES['colors'].items()
+    nicknames = _ALIASES['nicknames']
     for alias, matches, normalized_alias in match_index:
         if not matches:
             continue
+        in_folded = alias in folded
+        check_norm = bool(normalized_alias and normalized_alias != alias.casefold() and normalized_alias in normalized_text)
+        if not in_folded and not check_norm:
+            continue
         spans = set()
-        offset = 0
-        while (position := folded.find(alias, offset)) >= 0:
-            spans.add((position, position + len(alias)))
-            offset = position + 1
-        if normalized_alias and normalized_alias != alias.casefold():
+        if in_folded:
             offset = 0
+            alen = len(alias)
+            while (position := folded.find(alias, offset)) >= 0:
+                end = position + alen
+                spans.add((position, end))
+                if alias not in legend_overrides and _LEGEND_SUFFIX_RE.match(text[end:end + 14]):
+                    legends = _legends_for(alias, matches)
+                    if legends:
+                        legend_overrides[alias] = legends
+                offset = position + 1
+        if check_norm:
+            offset = 0
+            nlen = len(normalized_alias)
             while (position := normalized_text.find(normalized_alias, offset)) >= 0:
                 start = normalized_positions[position]
-                end = normalized_positions[position + len(normalized_alias) - 1] + 1
+                end = normalized_positions[position + nlen - 1] + 1
                 spans.add((start, end))
                 offset = position + 1
         for start, end in sorted(spans):
-            if (len(alias) == 1 and not _CONTEXT.search(text) and
+            if (len(alias) == 1 and not has_context and
                     not _single_char_is_coordinated_card(text, start, end, index, cards)):
                 continue
             if normalized_alias.isascii() and ((start and text[start-1].isascii() and text[start-1].isalnum()) or
@@ -438,8 +469,12 @@ def resolve_mentions(text, cards=None, history=None):
                 continue
             selected = matches
             prefix = text[max(0, start-2):start]
-            color = next((domain for char, domain in _ALIASES['colors'].items()
-                          if re.search(re.escape(char) + r'(?:色)?$', prefix)), None)
+            color = None
+            if prefix:
+                for char, domain in color_items:
+                    if prefix.endswith(char) or prefix.endswith(char + '色'):
+                        color = domain
+                        break
             legend_candidates = legend_overrides.get(alias, [])
             if legend_candidates and not color:
                 # “<英雄名>头/传奇” names the legend; a unique legend is an
@@ -460,14 +495,13 @@ def resolve_mentions(text, cards=None, history=None):
             # confirmation purposes.  Only a genuinely distinct set needs a
             # button; a unique candidate is safe to confirm directly.
             status = 'resolved' if len(candidates) == 1 else 'ambiguous' if candidates else 'unknown'
-            if (len(candidates) > 1 and
-                    _ALIASES['nicknames'].get(alias, {}).get('requires_confirmation')):
+            alias_confirmation = nicknames.get(alias, {}).get('requires_confirmation')
+            if len(candidates) > 1 and alias_confirmation:
                 status = 'ambiguous'
             mention = text[start:end]
             interpretation = ''
-            alias_confirmation = _ALIASES['nicknames'].get(alias, {}).get('requires_confirmation')
             if color and len(candidates) == 1:
-                color_prefix = re.search(r'[红蓝绿橙黄紫](?:色)?$', prefix).group()
+                color_prefix = _COLOR_PREFIX_RE.search(prefix).group()
                 display = color_prefix + mention
                 interpretation = f'{display}按{color}域理解为 {candidates[0]["title"]}'
                 if alias_confirmation:
@@ -488,33 +522,39 @@ def resolve_mentions(text, cards=None, history=None):
     partial_index = _DEFAULT_PARTIAL_INDEX if is_default else _partial_name_index(cards)
     # Shortened names need an explicit action or a coordinated exact card.
     partial_found = []
+    has_text_action = bool(_CLAUSE_ACTION_RE.search(text))
     for part, candidates in partial_index.items():
-        for match in re.finditer(re.escape(part), text):
-            start, end = match.span()
-            if not free(start, end) or not looks_like_unknown_card_name(part):
+        if part not in text:
+            continue
+        if not looks_like_unknown_card_name(part):
+            continue
+        plen = len(part)
+        offset = 0
+        while (start := text.find(part, offset)) >= 0:
+            end = start + plen
+            offset = start + plen
+            if not free(start, end):
                 continue
             prefix = text[:start]
             suffix = text[end:]
             # A prefix inside a longer unbroken noun is not a complete span.
-            if re.match(r'[一-鿿]', suffix) and not re.match(
-                    r'(?:的|吗|呢|了|和|与|及|能|可|会|后|前|时|同时|在场|站在|位于|已经|被|打出|效果|技能|如何|怎么|是什么|有)', suffix):
+            if _PARTIAL_CJK_START_RE.match(suffix) and not _PARTIAL_SUFFIX_OK_RE.match(suffix):
                 continue
             subject_start = (not prefix.strip(' ，,，') or
-                             bool(re.fullmatch(r'\s*(?:我方|敌方|对方)(?:的)?\s*', prefix)))
-            predicate_follows = bool(re.match(
-                r'(?:在场|在战场|站在战场|位于战场|的(?:效果|技能|费用))', suffix))
+                             bool(_PARTIAL_SUBJ_PREFIX_RE.fullmatch(prefix)))
+            predicate_follows = bool(_PARTIAL_PRED_RE.match(suffix))
             positioned = (is_strong_card_position(text, part) or
-                          bool(re.search(r'(?:移动|打出|召唤|使用|选择|指定)\s*$', prefix)) or
-                          bool(re.search(r'[、和与及]$', prefix)) or
-                          bool(re.match(r'[、和与及]', text[end:])) or
+                          bool(_PARTIAL_ACTION_END_RE.search(prefix)) or
+                          bool(_PARTIAL_COORD_PRE_RE.search(prefix)) or
+                          bool(_PARTIAL_COORD_POST_RE.match(suffix)) or
                           (subject_start and predicate_follows) or
-                          (subject_start and re.match(r'已经(?:被|在场|在战场)', suffix) and
-                           bool(re.search(r'(?:打出|使用|召唤|移动|结算|触发)', suffix))) or
-                          (re.search(r'[，,、;；]\\s*$', prefix) and
-                           re.match(r'(?:能|可|会|是否|是不是|怎么|如何|吗|呢)', suffix) and
-                           bool(re.search(r'(?:打出|使用|召唤|移动|结算|触发)', text))) or
-                          (re.search(r'(?:打出|使用|召唤|移动|结算|触发)', prefix) and
-                           re.match(r'(?:能|可|会|是否|是不是|怎么|如何|吗|呢)', suffix)))
+                          (subject_start and _PARTIAL_ALREADY_RE.match(suffix) and
+                           bool(_CLAUSE_ACTION_RE.search(suffix))) or
+                          (_PARTIAL_CLAUSE_PRE_RE.search(prefix) and
+                           _PARTIAL_CLAUSE_Q_RE.match(suffix) and
+                           has_text_action) or
+                          (_CLAUSE_ACTION_RE.search(prefix) and
+                           _PARTIAL_CLAUSE_Q_RE.match(suffix)))
             if not positioned:
                 continue
             # A unique title can be either a prefix or suffix. Multiple titles

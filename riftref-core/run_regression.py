@@ -69,7 +69,7 @@ CASES = [
 def run_case(url, case, timeout):
     req = urllib.request.Request(
         url,
-        data=json.dumps({"question": case["question"]}).encode("utf-8"),
+        data=json.dumps({"question": case["question"], "no_cache": True}).encode("utf-8"),
         headers={"Content-Type": "application/json", "Accept": "application/json"},
         method="POST",
     )

@@ -39,12 +39,14 @@ class FieldWeightedFTS:
             "idx UNINDEXED, kind UNINDEXED, title, question, body, tokenize='trigram')"
         )
         rows = []
+        self._folded_by_kind = {'FAQ': [], 'Errata': []}
         for idx, item in enumerate(self._items):
             kind = str(item.get('kind') or '')
             if kind not in ('FAQ', 'Errata'):
                 continue
             title, question, body = _extract_fields(item)
             rows.append((idx, kind, title, question, body))
+            self._folded_by_kind[kind].append((idx, title.casefold(), question.casefold(), body.casefold()))
         self._conn.executemany(
             'INSERT INTO docs(idx, kind, title, question, body) VALUES (?, ?, ?, ?, ?)',
             rows,
@@ -100,11 +102,7 @@ class FieldWeightedFTS:
         short_terms = [t for t in raw_terms if len(t) == 2]
         if not candidates and short_terms:
             scored = []
-            for idx, item in enumerate(self._items):
-                if item.get('kind') != kind:
-                    continue
-                title, question, body = _extract_fields(item)
-                tl, ql, bl = title.casefold(), question.casefold(), body.casefold()
+            for idx, tl, ql, bl in self._folded_by_kind.get(kind, ()):
                 s = sum((4.0 if t in tl else 0.0) + (3.0 if t in ql else 0.0) + (1.0 if t in bl else 0.0)
                         for t in short_terms)
                 if s > 0:

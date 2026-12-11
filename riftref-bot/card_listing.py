@@ -97,12 +97,34 @@ def thumbnail_url(url):
     return None, False
 
 
+_THUMB_CACHE = {}
+_THUMB_CACHE_MAX = 256
+_FONT_CACHE = None
+
+
+def _get_font():
+    global _FONT_CACHE
+    if _FONT_CACHE is None:
+        from PIL import ImageFont
+        try:
+            _FONT_CACHE = ImageFont.load_default(size=16)
+        except TypeError:
+            _FONT_CACHE = ImageFont.load_default()
+    return _FONT_CACHE
+
+
 def fetch_thumbnail(url, timeout=8):
+    cached = _THUMB_CACHE.get(url)
+    if cached is not None:
+        return cached
     request = urllib.request.Request(url, headers={"User-Agent": "riftref-bot"})
     with urllib.request.urlopen(request, timeout=timeout) as response:
         data = response.read(MAX_THUMBNAIL_BYTES + 1)
     if len(data) > MAX_THUMBNAIL_BYTES:
         raise ValueError("thumbnail exceeds 200 KB")
+    if len(_THUMB_CACHE) >= _THUMB_CACHE_MAX:
+        _THUMB_CACHE.pop(next(iter(_THUMB_CACHE)), None)
+    _THUMB_CACHE[url] = data
     return data
 
 
@@ -111,12 +133,9 @@ def compose_mosaic(entries):
     if not entries or all(data is None for _, data, _ in entries):
         return None
     try:
-        from PIL import Image, ImageDraw, ImageFont
+        from PIL import Image, ImageDraw
 
-        try:
-            font = ImageFont.load_default(size=16)
-        except TypeError:
-            font = ImageFont.load_default()
+        font = _get_font()
         columns = len(entries)
         width = columns * THUMB_WIDTH + (columns + 1) * GAP
         height = THUMB_HEIGHT + GAP * 2
@@ -129,9 +148,9 @@ def compose_mosaic(entries):
                            fill=(235, 235, 235))
             if data is not None:
                 try:
-                    tile = Image.open(io.BytesIO(data))
-                    tile.load()
-                    tile = tile.convert("RGB")
+                    with Image.open(io.BytesIO(data)) as raw_tile:
+                        raw_tile.load()
+                        tile = raw_tile.convert("RGB")
                     if rotate:
                         tile = tile.rotate(90, expand=True)
                     scale = min(THUMB_WIDTH / tile.width, THUMB_HEIGHT / tile.height)

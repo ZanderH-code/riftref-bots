@@ -1,5 +1,6 @@
 """In-process search over migrated RiftRef snapshots and current OpenRift sources."""
-import json, os, re
+from functools import lru_cache
+import json, os, re, threading
 from pathlib import Path
 from pypinyin import Style, pinyin
 from referee import (search as source_search, load_sources, champion_tag_aliases,
@@ -9,6 +10,198 @@ import dataset_build
 
 ROOT=Path(__file__).resolve().parent
 SITE='https://riftref.org'
+_NORM_RE=re.compile(r'[\W_]+')
+_TERM_RE=re.compile(r'[a-z0-9.-]+|[一-鿿]{2,}')
+_CJK_RUN_RE=re.compile(r'[一-鿿]{2,}')
+_RULE_NUM_RE=re.compile(r'\d{3}(?:\.[\da-z]+)*',re.I)
+_PARTIAL_CODE_RE=re.compile(r'[a-z]+-\d+[a-z]?',re.I)
+_ALT_CODE_RE=re.compile(r'\d+[a-z]/',re.I)
+
+
+def _norm(value):
+    return _NORM_RE.sub('', str(value or '')).casefold()
+
+
+def _add_bigrams(postings, doc_id, s):
+    seen = set()
+    n = len(s)
+    for i in range(n - 1):
+        bg = s[i:i + 2]
+        if bg not in seen:
+            seen.add(bg)
+            postings.setdefault(bg, []).append(doc_id)
+
+
+def _candidates_for_terms(postings, terms, total_len):
+    if not terms or any(len(t) < 2 for t in terms):
+        return range(total_len)
+    matched = set()
+    for t in terms:
+        p1 = postings.get(t[:2])
+        if not p1:
+            continue
+        if len(t) >= 4:
+            p2 = postings.get(t[-2:])
+            if not p2:
+                continue
+            if len(p1) <= len(p2):
+                p2_set = set(p2)
+                for doc_id in p1:
+                    if doc_id in p2_set:
+                        matched.add(doc_id)
+            else:
+                p1_set = set(p1)
+                for doc_id in p2:
+                    if doc_id in p1_set:
+                        matched.add(doc_id)
+        else:
+            matched.update(p1)
+    return matched
+
+
+def _build_indexes(d):
+    items = d.get('items') or []
+    cards = d.get('cards') or []
+    index_items = d.get('index') or []
+    items_by_kind = {'Card': [], 'Rule': [], 'FAQ': [], 'Errata': []}
+    item_folded = {}
+    card_items_by_code = {}
+    card_items_by_code_cf = {}
+    card_items_by_norm_title = {}
+    card_items_by_alias_cf = {}
+    rule_folded = []
+    rule_postings = {}
+    for x in items:
+        kind = x.get('kind')
+        if kind in items_by_kind:
+            items_by_kind[kind].append(x)
+        title_cf = (x.get('title', '') + ' ' + x.get('parentTitle', '')).casefold()
+        text_cf = x.get('text', '').casefold()
+        code_cf = str(x.get('code', '')).casefold()
+        item_folded[id(x)] = (title_cf, text_cf, code_cf)
+        if kind == 'Rule':
+            doc_id = len(rule_folded)
+            rule_folded.append((x, title_cf, text_cf, code_cf))
+            _add_bigrams(rule_postings, doc_id, title_cf + ' ' + text_cf)
+        if kind == 'Card':
+            code = x.get('code')
+            if code and code not in card_items_by_code:
+                card_items_by_code[code] = x
+            if code_cf:
+                card_items_by_code_cf.setdefault(code_cf, []).append(x)
+            nt = _norm(x.get('title', ''))
+            if nt:
+                card_items_by_norm_title.setdefault(nt, []).append(x)
+            for a in x.get('aliases', []) or ():
+                acf = str(a).casefold()
+                if acf:
+                    card_items_by_alias_cf.setdefault(acf, []).append(x)
+
+    site_folded = []
+    site_postings = {}
+    for x in index_items:
+        title_cf = (x.get('title', '') + ' ' + x.get('parentTitle', '')).casefold()
+        text_cf = x.get('text', '').casefold()
+        lang = x.get('language')
+        doc_id = len(site_folded)
+        site_folded.append((x, lang, title_cf, text_cf))
+        _add_bigrams(site_postings, doc_id, title_cf + ' ' + text_cf)
+
+    cards_by_code = {}
+    cards_by_code_cf = {}
+    cards_by_name = {}
+    cards_by_name_cf = {}
+    cards_by_norm_name = {}
+    cards_by_norm_en = {}
+    cards_by_base = {}
+    for c in cards:
+        code = c.get('publicCode', '')
+        if code:
+            cards_by_code.setdefault(code, c)
+            cards_by_code_cf.setdefault(code.casefold(), c)
+        name = c.get('name', '')
+        if name:
+            cards_by_name.setdefault(name, []).append(c)
+            cards_by_name_cf.setdefault(name.casefold(), c)
+            cards_by_norm_name.setdefault(_norm(name), []).append(c)
+        en = c.get('englishName', '')
+        if en:
+            cards_by_norm_en.setdefault(_norm(en), []).append(c)
+        base = c.get('localizedBaseName', '')
+        if base:
+            cards_by_base.setdefault(base, []).append(c)
+
+    other_codes_by_name = {}
+    for name, variants in cards_by_name.items():
+        codes = sorted({c.get('publicCode') for c in variants if c.get('publicCode')})
+        other_codes_by_name[name] = codes
+
+    def _index_rules(rules):
+        by_code = {}
+        by_prefix = {}
+        for r in rules or ():
+            rc = str(r.get('code', '')).casefold()
+            if not rc:
+                continue
+            by_code.setdefault(rc, []).append(r)
+            parts = rc.split('.')
+            for i in range(1, len(parts)):
+                pref = '.'.join(parts[:i])
+                by_prefix.setdefault(pref, []).append(r)
+        return by_code, by_prefix
+
+    core_by_code, core_by_prefix = _index_rules(d.get('core'))
+    tourn_by_code, tourn_by_prefix = _index_rules(d.get('tournament'))
+    current_core_codes = {str(c.get('code') or '').strip() for c in (d.get('core') or ()) if c.get('code')}
+    return {
+        'items_by_kind': items_by_kind,
+        'item_folded': item_folded,
+        'card_items_by_code': card_items_by_code,
+        'card_items_by_code_cf': card_items_by_code_cf,
+        'card_items_by_norm_title': card_items_by_norm_title,
+        'card_items_by_alias_cf': card_items_by_alias_cf,
+        'cards_by_code': cards_by_code,
+        'cards_by_code_cf': cards_by_code_cf,
+        'cards_by_name': cards_by_name,
+        'cards_by_name_cf': cards_by_name_cf,
+        'cards_by_norm_name': cards_by_norm_name,
+        'cards_by_norm_en': cards_by_norm_en,
+        'cards_by_base': cards_by_base,
+        'other_codes_by_name': other_codes_by_name,
+        'core_by_code': core_by_code,
+        'core_by_prefix': core_by_prefix,
+        'tourn_by_code': tourn_by_code,
+        'tourn_by_prefix': tourn_by_prefix,
+        'current_core_codes': current_core_codes,
+        'rule_folded': rule_folded,
+        'rule_postings': rule_postings,
+        'site_folded': site_folded,
+        'site_postings': site_postings,
+        'src': d,
+        'cards_len': len(cards),
+        'items_len': len(items),
+    }
+
+
+_INDEX_LOCK = threading.RLock()
+_INDEX_CACHE = {}
+
+
+def get_indexes(data=None):
+    d = data or DATA
+    key = id(d)
+    idx = _INDEX_CACHE.get(key)
+    if idx is not None and idx['src'] is d and idx['cards_len'] == len(d.get('cards') or ()) and idx['items_len'] == len(d.get('items') or ()):
+        return idx
+    built = _build_indexes(d)
+    with _INDEX_LOCK:
+        if len(_INDEX_CACHE) >= 8 and id(DATA) in _INDEX_CACHE:
+            keep = {id(DATA): _INDEX_CACHE[id(DATA)]}
+            _INDEX_CACHE.clear()
+            _INDEX_CACHE.update(keep)
+        _INDEX_CACHE[key] = built
+    return built
+
 
 def load_data(root=ROOT):
     try:
@@ -18,19 +211,25 @@ def load_data(root=ROOT):
     except Exception as exc:
         raise RuntimeError('RiftRef 迁移资料缺失或无效') from exc
 DATA=load_data()
+get_indexes(DATA)
 DATA_SOURCE=datafiles.load_dataset(ROOT)['source']
 SOURCE_DATA=load_sources(str(ROOT/'data'/'sources.json'))
 
 
 _FTS_INDEX = None
+_FTS_LOCK = threading.Lock()
 
 
 def _get_fts_index():
     global _FTS_INDEX
-    if _FTS_INDEX is None:
-        from riftref_core.fts_search import FieldWeightedFTS
-        _FTS_INDEX = FieldWeightedFTS(DATA.get('items', []))
-    return _FTS_INDEX
+    idx = _FTS_INDEX
+    if idx is not None:
+        return idx
+    with _FTS_LOCK:
+        if _FTS_INDEX is None:
+            from riftref_core.fts_search import FieldWeightedFTS
+            _FTS_INDEX = FieldWeightedFTS(DATA.get('items', []))
+        return _FTS_INDEX
 
 
 def reload_if_changed(root=ROOT):
@@ -39,10 +238,14 @@ def reload_if_changed(root=ROOT):
     reloaded, dataset = datafiles.reload_if_changed(root)
     if not reloaded:
         return False
-    DATA = dataset_build.build_search_data(dataset)
-    DATA_SOURCE = dataset['source']
-    if _FTS_INDEX is not None:
-        _FTS_INDEX.close()
+    new_data = dataset_build.build_search_data(dataset)
+    new_idx = _build_indexes(new_data)
+    with _INDEX_LOCK:
+        DATA = new_data
+        DATA_SOURCE = dataset['source']
+        _INDEX_CACHE.clear()
+        _INDEX_CACHE[id(DATA)] = new_idx
+    with _FTS_LOCK:
         _FTS_INDEX = None
     return True
 
@@ -67,16 +270,18 @@ def _source_kind(entry):
 
 SOURCE_KINDS={id(entry): _source_kind(entry) for entry in SOURCE_DATA}
 ERRATA_SOURCES=[entry for entry in SOURCE_DATA if SOURCE_KINDS[id(entry)]=='Errata']
+RULE_SOURCES=[entry for entry in SOURCE_DATA if SOURCE_KINDS[id(entry)]=='Rule']
+FAQ_SOURCES=[entry for entry in SOURCE_DATA if SOURCE_KINDS[id(entry)]=='FAQ']
 
 
 def _normalize_identity(value):
-    return re.sub(r'[\W_]+','',str(value or '')).casefold()
+    return _NORM_RE.sub('',str(value or '')).casefold()
 
 
 def _identity_names(code, name):
     names={_normalize_identity(name)} if name else set()
-    card=next((item for item in DATA.get('cards',[])
-               if str(item.get('publicCode','')).casefold()==str(code or '').casefold()),None)
+    idx=get_indexes(DATA)
+    card=idx['cards_by_code_cf'].get(str(code or '').casefold())
     if card:
         for field in ('name','englishName','localizedBaseName'):
             if card.get(field):
@@ -158,20 +363,27 @@ def _card_item(card):
             'image_url':card.get('imageUrl'),'localizedBaseName':card.get('localizedBaseName'),
             'englishName':card.get('englishName','')}
 def _terms(text):
-    terms=re.findall(r'[a-z0-9.-]+|[一-鿿]{2,}',text.casefold())
-    for run in re.findall(r'[一-鿿]{2,}',text):
+    terms=_TERM_RE.findall(text.casefold())
+    for run in _CJK_RUN_RE.findall(text):
         terms.extend(run[i:i+2] for i in range(len(run)-1))
     return list(dict.fromkeys(terms))
+
+
+@lru_cache(maxsize=4096)
+def _char_pron(char):
+    return frozenset(pinyin(char,style=Style.NORMAL,heteronym=True)[0])
+
+
 def _homophones(query,cards):
     """Find a one-character homophone against full or localized base names."""
-    def pron(char): return set(pinyin(char,style=Style.NORMAL,heteronym=True)[0])
     matches=[]
     seen=set()
+    qlen=len(query)
     for c in cards:
         for name in {c.get('name',''),c.get('localizedBaseName','')}:
-            if not name or len(name)!=len(query): continue
+            if not name or len(name)!=qlen: continue
             dif=[i for i,(a,b) in enumerate(zip(name,query)) if a!=b]
-            if len(dif)==1 and pron(query[dif[0]]) & pron(name[dif[0]]):
+            if len(dif)==1 and (_char_pron(query[dif[0]]) & _char_pron(name[dif[0]])):
                 key=c.get('id') or c.get('name')
                 if key not in seen:
                     matches.append(c); seen.add(key)
@@ -276,11 +488,13 @@ def search(kind=None,query='',card_name='',rule_number='',limit=6,data=None,doma
     if not q and k!='card_search_page': return []
     kinds={'rule':'Rule','tournament_rule':'Rule','faq':'FAQ','errata':'Errata','card':'Card'}
     if k=='site_index':
+        idx=get_indexes(d)
         terms=_terms(q); arr=[]
         lang='en' if re.search(r'英文|英语|english',q,re.I) else 'zh-CN' if re.search(r'中文|汉语|chinese',q,re.I) else None
-        for x in d['index']:
-            if lang and x.get('language')!=lang: continue
-            title=(x.get('title','')+' '+x.get('parentTitle','')).casefold(); text=x.get('text','').casefold()
+        site_folded=idx['site_folded']
+        for doc_id in _candidates_for_terms(idx['site_postings'], terms, len(site_folded)):
+            x, x_lang, title, text = site_folded[doc_id]
+            if lang and x_lang != lang: continue
             score=sum(5 if t in title else 1 if t in text else 0 for t in terms)
             if score: arr.append((score,x))
         arr.sort(key=lambda y:(-y[0],bool(y[1].get('passage')),y[1].get('href','')))
@@ -309,23 +523,39 @@ def search(kind=None,query='',card_name='',rule_number='',limit=6,data=None,doma
         else:
             page_text=f'候选 {len(found)} 张；本次无更多候选；须逐张核对印刷文本与当前勘误。'
         return [{'kind':'CardSearch','title':'卡牌筛选结果','text':page_text,'source_url':SITE+'/zh/cards/'}]+[_card_item(c) for c in page]
-    target=kinds.get(k); candidates=[x for x in d['items'] if not target or x.get('kind')==target]
+    idx=get_indexes(d)
+    target=kinds.get(k)
+    candidates=idx['items_by_kind'].get(target, []) if target else d['items']
     if k=='errata' and card_name:
         candidates=[x for x in candidates if _item_matches_card(x, card_name, query)]
+    q_cf=q.casefold()
+    q_norm=_norm(q)
     if k in ('','card'):
-        cards=[x for x in candidates if x.get('kind')=='Card']; norm=lambda s: re.sub(r'[\W_]','',s.casefold())
-        exact=[x for x in cards if norm(q)==norm(x.get('title','')) or q.casefold()==str(x.get('code','')).casefold() or q.casefold() in [a.casefold() for a in x.get('aliases',[])]]
+        cards=idx['items_by_kind']['Card'] if target=='Card' or not target else [x for x in candidates if x.get('kind')=='Card']
+        exact=[]
+        seen_ids=set()
+        for bucket in (
+            idx['card_items_by_norm_title'].get(q_norm, ()),
+            idx['card_items_by_code_cf'].get(q_cf, ()),
+            idx['card_items_by_alias_cf'].get(q_cf, ()),
+        ):
+            for x in bucket:
+                if id(x) not in seen_ids:
+                    seen_ids.add(id(x)); exact.append(x)
         if not exact and k=='card':
-            catalog_matches=[c for c in d['cards'] if norm(q)==norm(c.get('name',''))
-                             or norm(q)==norm(c.get('englishName',''))
-                             or q.casefold()==c.get('publicCode','').casefold()]
+            catalog_matches=list(idx['cards_by_norm_name'].get(q_norm, ()))
+            for c in idx['cards_by_norm_en'].get(q_norm, ()):
+                if c not in catalog_matches: catalog_matches.append(c)
+            code_hit=idx['cards_by_code_cf'].get(q_cf)
+            if code_hit and code_hit not in catalog_matches:
+                catalog_matches.append(code_hit)
             if len(q)==1:
-                catalog_matches.extend(c for c in d['cards'] if c.get('localizedBaseName')==q)
+                catalog_matches.extend(idx['cards_by_base'].get(q, ()))
             if not catalog_matches and len(q)>1:
-                catalog_matches=[c for c in d['cards'] if q.casefold() in c.get('publicCode','').casefold()]
-            exact=[{**x,'localizedBaseName':next(c.get('localizedBaseName') for c in catalog_matches
-                    if c.get('publicCode')==x.get('code'))} for x in cards
-                   if any(c.get('publicCode')==x.get('code') for c in catalog_matches)]
+                catalog_matches=[c for c in d['cards'] if q_cf in c.get('publicCode','').casefold()]
+            cat_by_code={c.get('publicCode'): c for c in catalog_matches if c.get('publicCode')}
+            exact=[{**idx['card_items_by_code'][code], 'localizedBaseName': c.get('localizedBaseName')}
+                   for code, c in cat_by_code.items() if code in idx['card_items_by_code']]
             if len(q)==1:
                 indexed_codes={x.get('code') for x in exact}
                 exact.extend(_card_item(c) for c in catalog_matches if c.get('publicCode') not in indexed_codes)
@@ -333,41 +563,43 @@ def search(kind=None,query='',card_name='',rule_number='',limit=6,data=None,doma
             alias=re.search(r'([一-鿿A-Za-z]+)(?:的)?(?:传奇头|传奇牌|传奇|头)',q)
             if alias:
                 name=alias.group(1); base={'男枪':'格雷福斯'}.get(name,name)
-                tags={c.get('englishName','').partition(',')[0].casefold() for c in d['cards'] if c.get('localizedBaseName')==base and '英雄单位' in c.get('cardTypes',[])}
+                tags={c.get('englishName','').partition(',')[0].casefold() for c in idx['cards_by_base'].get(base, ()) if '英雄单位' in c.get('cardTypes',[])}
                 ids={c['id'] for c in d['cards'] if '传奇' in c.get('cardTypes',[]) and tags.intersection(t.casefold() for t in c.get('tags',[]))}
                 exact=[x for x in cards if any(cid in x.get('href','') for cid in ids)]
-        if not exact: exact=[x for x in cards if q.casefold() in x.get('title','').casefold() or q.casefold() in x.get('text','').casefold()]
+        if not exact:
+            item_folded=idx['item_folded']
+            exact=[x for x in cards if q_cf in item_folded.get(id(x), ('','',''))[0] or q_cf in item_folded.get(id(x), ('','',''))[1]]
         if not exact and k=='card':
             names={c['name'] for c in _homophones(q,d['cards'])}
             exact=[{**x,'text':'【同音错字候选，需确认】\n'+x.get('text','')} for x in cards if x.get('title') in names]
         if k=='card' and exact:
             names=[]
             for item in exact:
-                card=next((c for c in d['cards'] if c.get('publicCode')==item.get('code')),None)
+                card=idx['cards_by_code'].get(item.get('code'))
                 name=(card or {}).get('name') or item.get('title')
                 if name not in names: names.append(name)
             normalized=[]
+            marker=next((item for item in exact if '需确认' in item.get('text','')), None)
             for name in names:
-                variants=[c for c in d['cards'] if c.get('name')==name]
+                variants=idx['cards_by_name'].get(name, ())
                 if not variants: continue
-                requested=next((c for c in variants if q.casefold()==c.get('publicCode','').casefold()),None)
-                if not requested and re.fullmatch(r'[a-z]+-\d+[a-z]?',q,re.I):
-                    partial=[c for c in variants if c.get('publicCode','').partition('/')[0].casefold()==q.casefold()]
+                requested=next((c for c in variants if q_cf==c.get('publicCode','').casefold()),None)
+                if not requested and _PARTIAL_CODE_RE.fullmatch(q):
+                    partial=[c for c in variants if c.get('publicCode','').partition('/')[0].casefold()==q_cf]
                     if len(partial)==1: requested=partial[0]
                 primary=requested or min(variants,key=lambda c:(not bool(c.get('localizedBaseName')),
-                    bool(re.search(r'\d+[a-z]/',c.get('publicCode',''),re.I)),c.get('publicCode','').casefold()))
-                primary_item=next((x for x in cards if x.get('code')==primary.get('publicCode')),_card_item(primary))
+                    bool(_ALT_CODE_RE.search(c.get('publicCode',''))),c.get('publicCode','').casefold()))
+                primary_item=idx['card_items_by_code'].get(primary.get('publicCode')) or _card_item(primary)
                 primary_item={**primary_item,'localizedBaseName':primary.get('localizedBaseName'),
                               'englishName':primary.get('englishName','')}
                 if primary_item:
-                    marker=next((item for item in exact if '需确认' in item.get('text','')) ,None)
                     if marker:
                         primary_item={**primary_item,'text':'【同音错字候选，需确认】\n'+primary_item.get('text',''),
                                       'homophone_query':marker.get('homophone_query')}
                     normalized.append(primary_item)
             if normalized: exact=normalized
         candidates=exact if k=='card' else candidates
-    number=rule_number or (q if re.fullmatch(r'\d{3}(?:\.[\da-z]+)*',q,re.I) else '')
+    number=rule_number or (q if _RULE_NUM_RE.fullmatch(q) else '')
     terms=_terms(q); ranked=[]
     if k in ('faq', 'errata') and not card_name and q:
         fts_kind = 'FAQ' if k == 'faq' else 'Errata'
@@ -376,31 +608,45 @@ def search(kind=None,query='',card_name='',rule_number='',limit=6,data=None,doma
             ranked.append((1000 - rank_idx, hit))
         if len(ranked) >= limit:
             candidates = []
-    allowed_by_code=None
-    for x in candidates:
-        text=x.get('text','').casefold(); title=(x.get('title','')+' '+x.get('parentTitle','')).casefold(); code=str(x.get('code','')).casefold()
-        if number and x.get('kind')=='Rule':
-            if allowed_by_code is None:
-                if k=='tournament_rule':
-                    allowed=d['tournament']
-                elif k=='rule':
-                    allowed=d['core']
-                    n=number.casefold()
-                    if fix and not any((str(rule.get('code','')).casefold()==n
-                                or str(rule.get('code','')).casefold().startswith(n+'.'))
-                               for rule in allowed):
-                        # Tournament rules are also Rule items; when a number
-                        # only exists there, route to it and keep its code.
-                        allowed=allowed+d['tournament']
-                else:
-                    allowed=d['core']+d['tournament']
-                allowed_by_code={}
-                for rule in allowed:
-                    allowed_by_code.setdefault(str(rule.get('code','')).casefold(),[]).append(rule)
-            score=100 if code==number.casefold() else 50 if code.startswith(number.casefold()+'.') else 0
-            if score and x not in allowed_by_code.get(code,[]): continue
+    # O(1) fast path for exact/prefix rule-number lookup!
+    if number and k in ('rule', 'tournament_rule'):
+        num_cf = number.casefold()
+        if k == 'tournament_rule':
+            exact_rules = idx['tourn_by_code'].get(num_cf, ())
+            prefix_rules = idx['tourn_by_prefix'].get(num_cf, ())
         else:
-            single_base=k=='card' and len(q)==1 and (q==x.get('localizedBaseName') or norm(q)==norm(x.get('title','')))
+            exact_rules = idx['core_by_code'].get(num_cf, ())
+            prefix_rules = idx['core_by_prefix'].get(num_cf, ())
+            if fix and not exact_rules and not prefix_rules:
+                exact_rules = idx['tourn_by_code'].get(num_cf, ())
+                prefix_rules = idx['tourn_by_prefix'].get(num_cf, ())
+        for r in exact_rules:
+            ranked.append((100, r))
+        for r in prefix_rules:
+            ranked.append((50, r))
+        candidates = []
+    elif not number and k in ('rule', 'tournament_rule') and terms:
+        rule_folded = idx['rule_folded']
+        for doc_id in _candidates_for_terms(idx['rule_postings'], terms, len(rule_folded)):
+            x, title, text, _ = rule_folded[doc_id]
+            score = sum(5 if t in title else 2 if t in text else 0 for t in terms)
+            if score:
+                ranked.append((score, x))
+        candidates = []
+    item_folded = idx['item_folded']
+    num_cf = number.casefold() if number else ''
+    for x in candidates:
+        folded_tuple = item_folded.get(id(x))
+        if folded_tuple is not None:
+            title, text, code = folded_tuple
+        else:
+            text=x.get('text','').casefold(); title=(x.get('title','')+' '+x.get('parentTitle','')).casefold(); code=str(x.get('code','')).casefold()
+        if number and x.get('kind')=='Rule':
+            score=100 if code==num_cf else 50 if code.startswith(num_cf+'.') else 0
+            if score and x not in idx['core_by_code'].get(code, ()) and x not in idx['tourn_by_code'].get(code, ()):
+                continue
+        else:
+            single_base=k=='card' and len(q)==1 and (q==x.get('localizedBaseName') or q_norm==_norm(x.get('title','')))
             score=60 if single_base else 50 if x.get('text','').startswith('【同音错字候选') else sum(5 if t in title else 2 if t in text else 0 for t in terms)
         if score: ranked.append((score,x))
     ranked.sort(key=lambda z:(-z[0],z[1].get('code',''),z[1].get('href','')))
@@ -410,8 +656,7 @@ def search(kind=None,query='',card_name='',rule_number='',limit=6,data=None,doma
         if ident in seen: continue
         seen.add(ident)
         if y.get('kind')=='Card':
-            card=next((c for c in d['cards'] if c.get('publicCode')==y.get('code')),
-                      next((c for c in d['cards'] if c.get('name','').casefold()==y.get('title','').casefold()),None))
+            card=idx['cards_by_code'].get(y.get('code')) or idx['cards_by_name_cf'].get(y.get('title','').casefold())
             text=y.get('text','')
             printed=(card.get('abilityText',''),card.get('englishAbilityText','')) if card else ()
             normalized_text=' '.join(text.split())
@@ -427,10 +672,10 @@ def search(kind=None,query='',card_name='',rule_number='',limit=6,data=None,doma
                 attributes=_card_attribute_line(card)
                 if attributes and not y.get('text','').startswith(attributes):
                     y['text']=attributes+('\n'+y.get('text','') if y.get('text','') else '')
-                others=sorted({c.get('publicCode') for c in d['cards'] if c.get('name')==card.get('name')
-                               and c.get('publicCode') and c.get('publicCode')!=y['code']})
+                all_codes=idx['other_codes_by_name'].get(card.get('name'), ())
+                others=[c for c in all_codes if c!=y['code']]
                 if others: y['text']+='\n其他印刷编号：'+'、'.join(others)
-            key=re.sub(r'[\W_]','',y.get('title','')).casefold()
+            key=_norm(y.get('title',''))
             if d['errata'].get(key): y['text']+='\n当前勘误：'+' '.join(e.get('text','') for e in d['errata'][key])
         packed.append(y)
         if len(packed)>=limit: break
@@ -445,10 +690,10 @@ def search(kind=None,query='',card_name='',rule_number='',limit=6,data=None,doma
             else:
                 results=source_search(q,ERRATA_SOURCES,limit=limit)
         else:
-            if k in ('rule','faq'):
-                wanted='Rule' if k=='rule' else 'FAQ'
-                source_entries=[entry for entry in SOURCE_DATA
-                                if SOURCE_KINDS.get(id(entry))==wanted]
+            if k=='rule':
+                source_entries=RULE_SOURCES
+            elif k=='faq':
+                source_entries=FAQ_SOURCES
             else:
                 source_entries=SOURCE_DATA
             results=source_search(q,source_entries,limit=limit)

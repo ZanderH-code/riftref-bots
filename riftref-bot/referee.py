@@ -294,11 +294,13 @@ def _message_is_empty(data):
 _ORIG_URLOPEN = urllib.request.urlopen
 _HTTP_POOL_LOCK = __import__("threading").Lock()
 _HTTP_POOL = {}
+_HTTP_POOL_MAX_PER_KEY = 8
 
 
 def _post_json_keepalive(url, body_bytes, headers, timeout):
     """Thread-safe HTTP/1.1 keep-alive connection pool for local Magpie/LLM calls."""
     import http.client
+    import io
     from urllib.parse import urlsplit
     parsed = urlsplit(url)
     if parsed.scheme != "http" or not parsed.hostname:
@@ -328,10 +330,14 @@ def _post_json_keepalive(url, body_bytes, headers, timeout):
             raw = resp.read()
             if resp.status >= 400:
                 conn.close()
-                raise urllib.error.HTTPError(url, resp.status, resp.reason, resp.headers, None)
+                raise urllib.error.HTTPError(url, resp.status, resp.reason, resp.headers, io.BytesIO(raw))
             if resp.headers.get("Connection", "").lower() != "close":
                 with _HTTP_POOL_LOCK:
-                    _HTTP_POOL.setdefault(pool_key, []).append(conn)
+                    bucket = _HTTP_POOL.setdefault(pool_key, [])
+                    if len(bucket) < _HTTP_POOL_MAX_PER_KEY:
+                        bucket.append(conn)
+                    else:
+                        conn.close()
             else:
                 conn.close()
             return json.loads(raw.decode("utf-8"))
@@ -1235,8 +1241,12 @@ class Referee:
             cards = [c for c in self.cards if "传奇" in c.get("cardTypes", [])]
         elif q:
             tags = self.champion_tags.get(q, {q})
-            cards.extend(c for c in self.cards if c not in cards
-                         and tags.intersection(tag.casefold() for tag in c.get("tags", [])))
+            seen_ids = {c.get("id") for c in cards}
+            for c in self.cards:
+                cid = c.get("id")
+                if cid not in seen_ids and tags.intersection(tag.casefold() for tag in c.get("tags", [])):
+                    seen_ids.add(cid)
+                    cards.append(c)
         cards.sort(key=lambda c: (not any(q == str(c.get(k, "")).casefold() for k in ("name", "englishName", "publicCode")), c["id"]))
         return language, query.strip(), cards
 
@@ -1252,26 +1262,33 @@ class Referee:
         text += f"\n更多信息: {SITE}/zh/cards/?card={c['id']}"
         return text, images
 
+    def _fetch_card_detail(self, card_id, label):
+        directory = "card-details.zh-CN" if label == "中文" else "card-details"
+        try:
+            url = f"{SITE}/data/{directory}/{quote(card_id, safe='')}.json"
+            with urllib.request.urlopen(url, timeout=8) as response:
+                parsed = json.load(response)
+            if parsed["card"]["id"] != card_id or not isinstance(parsed["related"], dict):
+                raise ValueError("invalid card detail")
+            return parsed
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+
     def effect_text(self, card, language):
         details = {}
-        for label, directory in (("中文", "card-details.zh-CN"), ("英文", "card-details")):
-            try:
-                url = f"{SITE}/data/{directory}/{quote(card['id'], safe='')}.json"
-                with urllib.request.urlopen(url, timeout=8) as response:
-                    detail = json.load(response)
-                if detail["card"]["id"] != card["id"] or not isinstance(detail["related"], dict):
-                    raise ValueError("invalid card detail")
-                details[label] = detail
-            except (OSError, ValueError, KeyError, TypeError):
-                details[label] = None
+        requested = ("中文", "英文") if language == "双语" else (language,)
+        for label in requested:
+            details[label] = self._fetch_card_detail(card["id"], label)
         blocks = []
-        for label in (("中文", "英文") if language == "双语" else (language,)):
+        for label in requested:
             other = "英文" if label == "中文" else "中文"
-            selected = details[label]
+            selected = details.get(label)
             group = (selected or {}).get("related", {})
             actual = label
             if not group.get("currentOfficialText"):
-                alternate = (details[other] or {}).get("related", {})
+                if other not in details:
+                    details[other] = self._fetch_card_detail(card["id"], other)
+                alternate = (details.get(other) or {}).get("related", {})
                 if alternate.get("currentOfficialText"):
                     group, actual = alternate, other
             current = group.get("currentOfficialText")
@@ -1373,13 +1390,15 @@ class Referee:
         # Single-character champion names need card context; ordinary uses such as
         # “交易” or “容易” must not be treated as the champion 易.
         for base in sorted(self.single_character_bases):
+            if base not in question:
+                continue
             pattern = (r"(?:《\s*(" + re.escape(base) + r")\s*》|"
                        r"(?<![一-鿿])(" + re.escape(base) + r")(?![一-鿿])|"
                        r"(?:(?<![一-鿿])|(?<=打出)|(?<=使用)|(?<=召出)|(?<=选择)|(?<=[和与跟、及]))(" + re.escape(base) + r")(?=的?(?:效果|技能|能力|进攻|攻击|防守|移动|打出|结算|触发|可以|能否|能不能|能|是什么|是)|[和与跟、及谁先后被对]|(?![一-鿿])))")
             for match in re.finditer(pattern, question):
                 start = next(match.start(i) for i in range(1, 4) if match.group(i))
                 if any(full.start() <= start < full.end()
-                       for name in self.known_card_names
+                       for name in self.known_card_names if base in name
                        for full in re.finditer(re.escape(name).replace(r"\ ", r"[\s\-－—·]+"), question)):
                     continue
                 candidates = {}
@@ -1424,9 +1443,14 @@ class Referee:
 
     def classify_question(self, question, with_metadata=False):
         q_text = str(question or "").strip()
-        # Fast-path ALLOW when question mentions LoL/Riftbound card/stat interaction (not deckbuilding/price)
+        # Fast-path ALLOW when question mentions LoL/Riftbound card/stat/rule interaction (not deckbuilding/price)
         if q_text and not re.search(r"构筑|卡组搭配|强度分析|推荐卡组|买什么|多少钱|价格|天气|写代码|翻译", q_text):
-            if re.search(r"千尾|纳什男爵|大龙|小鱼人|战力|减攻|-\d|\+\d|buff|结算|触发|打出|待命|放逐|摧毁|死后|战场|基地|符文", q_text, re.I):
+            if re.search(
+                r"千尾|纳什男爵|大龙|小鱼人|战力|减攻|-\d|\+\d|buff|结算|触发|打出|待命|放逐|摧毁|死后|战场|基地|符文"
+                r"|征服|据守|眩晕|翻出|回手|符能|法力|勘误|FAQ|卡面|(?<!\d)\d{3}\.[0-9a-zA-Z]+",
+                q_text,
+                re.I,
+            ):
                 return (True, "primary") if with_metadata else True
         api, key, model, fallback_models, local_magpie, configured, valid, primary_reasoning = model_service_config()
         if not valid:

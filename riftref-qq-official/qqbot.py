@@ -293,11 +293,25 @@ def render_card(card, language, details=None):
             'image_labels': image_labels}
 
 
+_CARD_DETAIL_CACHE = OrderedDict()
+_CARD_DETAIL_CACHE_TTL = 600.0
+_CARD_DETAIL_CACHE_MAX = 512
+
+
 async def enrich_card(card, language):
     selected = next((c for c in MIGRATED_DATA['cards'] if c.get('publicCode') == card.get('code')), None)
     if not selected:
         return render_card(card, language)
     async def get_detail(label):
+        cache_key = (selected['id'], label)
+        now = time.monotonic()
+        hit = _CARD_DETAIL_CACHE.get(cache_key)
+        if hit is not None:
+            expires_at, cached_val = hit
+            if expires_at > now:
+                _CARD_DETAIL_CACHE.move_to_end(cache_key)
+                return cached_val
+            _CARD_DETAIL_CACHE.pop(cache_key, None)
         directory = 'card-details.zh-CN' if label == '中文' else 'card-details'
         url = 'https://riftref.org/data/' + directory + '/' + quote(selected['id'], safe='') + '.json'
         def fetch():
@@ -309,7 +323,13 @@ async def enrich_card(card, language):
             except (OSError, ValueError, TypeError, KeyError):
                 pass
             return None
-        return await asyncio.to_thread(fetch)
+        detail = await asyncio.to_thread(fetch)
+        if detail is not None:
+            _CARD_DETAIL_CACHE[cache_key] = (time.monotonic() + _CARD_DETAIL_CACHE_TTL, detail)
+            _CARD_DETAIL_CACHE.move_to_end(cache_key)
+            while len(_CARD_DETAIL_CACHE) > _CARD_DETAIL_CACHE_MAX:
+                _CARD_DETAIL_CACHE.popitem(last=False)
+        return detail
     labels = ('中文', '英文') if language in ('双语', 'both') else (('中文',) if language in ('中文', 'zh') else ('英文',))
     values = await asyncio.gather(*(get_detail(label) for label in labels))
     return render_card(card, language, dict(zip(labels, values)))
@@ -688,6 +708,9 @@ CARD_IMAGE_HOSTS = frozenset({'cmsassets.rgpub.io', 'cdn.playloltcg.com'})
 CARD_IMAGE_LIMIT = 5 * 1024 * 1024
 CARD_CACHE_LIMIT = 100
 CARD_CACHE_TTL = 90 * 24 * 60 * 60
+_CARD_IMAGE_MEM_CACHE = OrderedDict()
+_CARD_IMAGE_MEM_CACHE_LOCK = __import__('threading').Lock()
+_CARD_IMAGE_MEM_CACHE_MAX = 48
 
 
 def load_card_image(url, rotate, strict=False):
@@ -695,6 +718,14 @@ def load_card_image(url, rotate, strict=False):
     import io
     import urllib.request
     from PIL import Image
+
+    cache_key = (url, bool(rotate))
+    if not strict:
+        with _CARD_IMAGE_MEM_CACHE_LOCK:
+            cached = _CARD_IMAGE_MEM_CACHE.get(cache_key)
+            if cached is not None:
+                _CARD_IMAGE_MEM_CACHE.move_to_end(cache_key)
+                return cached
 
     stage = 'download'
     try:
@@ -759,6 +790,12 @@ def load_card_image(url, rotate, strict=False):
             result = output.getvalue()
         if len(result) > CARD_IMAGE_LIMIT:
             raise ValueError('处理后的卡图超过 5 MB')
+        if not strict:
+            with _CARD_IMAGE_MEM_CACHE_LOCK:
+                _CARD_IMAGE_MEM_CACHE[cache_key] = result
+                _CARD_IMAGE_MEM_CACHE.move_to_end(cache_key)
+                while len(_CARD_IMAGE_MEM_CACHE) > _CARD_IMAGE_MEM_CACHE_MAX:
+                    _CARD_IMAGE_MEM_CACHE.popitem(last=False)
         return result
     except CardMaterialError:
         raise
@@ -976,11 +1013,18 @@ class Bot:
                                                if isinstance(self.credentials.get(k),str) and len(self.credentials.get(k,''))>=8]
         self.image_unverified_logged = False
         self.notify_warning_logged = False
+        self._last_status_write = 0.0
 
     def status(self, **changes):
+        prev_connected = self.state.get('connected')
         self.state.update(changes)
         if self.state_file is None:
             return
+        now = time.monotonic()
+        connected_changed = self.state.get('connected') != prev_connected
+        if not connected_changed and (now - self._last_status_write) < 5.0:
+            return
+        self._last_status_write = now
         self.state_file.parent.mkdir(parents=True, exist_ok=True)
         fd, name = tempfile.mkstemp(prefix='.qq-status-', dir=self.state_file.parent)
         try:
@@ -2518,31 +2562,41 @@ class Bot:
 
     _LAST_DATA_CHECK = 0.0
     _DATA_CHECK_INTERVAL = 30.0
+    _DATA_RELOAD_LOCK = __import__('threading').Lock()
 
     def maybe_reload_data(self, force=False):
         now = time.monotonic()
         if not force and (now - self._LAST_DATA_CHECK) < self._DATA_CHECK_INTERVAL:
             return False
-        self._LAST_DATA_CHECK = now
-        try:
-            import card_mentions as _cm
-            import referee as _ref
-            import riftsearch as _rs
-            if _rs.reload_if_changed():
-                _cm.reload_if_changed()
-                global MIGRATED_DATA, CARD_CODES
-                MIGRATED_DATA = _rs.DATA
-                CARD_CODES = {
-                    str(c.get('publicCode') or c.get('code') or '').casefold()
-                    for c in (_rs.DATA.get('cards') or [])
-                    if c.get('publicCode') or c.get('code')
-                }
-                if hasattr(_ref, '_CORE_RULEBOOK_TEXT'):
-                    _ref._CORE_RULEBOOK_TEXT = None
-                return True
-        except Exception as error:
-            LOG.warning('资料热重载异常，继续使用当前版本: %s', type(error).__name__)
-        return False
+        with self._DATA_RELOAD_LOCK:
+            now = time.monotonic()
+            if not force and (now - self._LAST_DATA_CHECK) < self._DATA_CHECK_INTERVAL:
+                return False
+            self._LAST_DATA_CHECK = now
+            try:
+                import card_mentions as _cm
+                import referee as _ref
+                import riftsearch as _rs
+                if _rs.reload_if_changed():
+                    _cm.reload_if_changed()
+                    _CARD_DETAIL_CACHE.clear()
+                    with _CARD_IMAGE_MEM_CACHE_LOCK:
+                        _CARD_IMAGE_MEM_CACHE.clear()
+                    global MIGRATED_DATA, CARD_CODES
+                    MIGRATED_DATA = _rs.DATA
+                    CARD_CODES = {
+                        str(c.get('publicCode') or c.get('code') or '').casefold()
+                        for c in (_rs.DATA.get('cards') or [])
+                        if c.get('publicCode') or c.get('code')
+                    }
+                    if hasattr(_ref, '_CORE_RULEBOOK_TEXT'):
+                        _ref._CORE_RULEBOOK_TEXT = None
+                    if hasattr(_ref, '_RETRIEVE_CARD_CACHE'):
+                        _ref._RETRIEVE_CARD_CACHE.clear()
+                    return True
+            except Exception as error:
+                LOG.warning('资料热重载异常，继续使用当前版本: %s', type(error).__name__)
+            return False
 
     async def dispatch(self, event):
         self.maybe_reload_data()
@@ -3231,7 +3285,7 @@ class Bot:
             question = str(body.get('question') or '').strip()
             if not question:
                 return web.json_response({'error': 'empty question'}, status=400)
-            self.maybe_reload_data()
+            await asyncio.to_thread(self.maybe_reload_data)
             model_router = ModelRouter(
                 self.credentials.get('LLM_MODEL', ''),
                 self.credentials.get('LLM_FALLBACK_MODELS', ''),
@@ -3239,17 +3293,8 @@ class Bot:
                 reasoning_effort_policies=self.credentials.get('LLM_REASONING_EFFORT_POLICIES') or None,
             )
             try:
-                async with self.model_gate:
-                    judge = Judge(
-                        self.entries,
-                        self.session,
-                        self.credentials.get('LLM_BASE_URL', ''),
-                        self.credentials.get('LLM_API_KEY', ''),
-                        self.credentials.get('LLM_MODEL', ''),
-                        search_tool=migrated_search,
-                        router=model_router,
-                    )
-                    import card_mentions as _cm
+                import card_mentions as _cm
+                def _prepare_bridge():
                     resolved_names = []
                     for _m in _cm.resolve_mentions(question):
                         for _c in (_m.get('candidates') or [])[:2]:
@@ -3257,12 +3302,22 @@ class Bot:
                             if _n and _n not in resolved_names:
                                 resolved_names.append(_n)
                     search_query = question + (' ' + ' '.join(resolved_names) if resolved_names else '')
-                    evidence = await asyncio.to_thread(
-                        retrieve_multi_source_evidence,
+                    return retrieve_multi_source_evidence(
                         search_query,
                         total_limit=INITIAL_EVIDENCE_LIMIT,
                         search_tool=migrated_search,
                     )
+                evidence = await asyncio.to_thread(_prepare_bridge)
+                judge = Judge(
+                    self.entries,
+                    self.session,
+                    self.credentials.get('LLM_BASE_URL', ''),
+                    self.credentials.get('LLM_API_KEY', ''),
+                    self.credentials.get('LLM_MODEL', ''),
+                    search_tool=migrated_search,
+                    router=model_router,
+                )
+                async with self.model_gate:
                     ans = await asyncio.wait_for(
                         judge.reply(question, initial_evidence=evidence),
                         timeout=220,
@@ -3281,7 +3336,7 @@ class Bot:
                     'effort': model_router.reasoning_effort_for(model_router.current_model, 'reply'),
                 })
             except asyncio.TimeoutError:
-                LOG.warning('judge bridge 超时 (175s)')
+                LOG.warning('judge bridge 超时 (220s)')
                 return web.json_response({'error': 'timeout'}, status=504)
             except Exception as error:
                 LOG.warning('judge bridge 异常: %s', type(error).__name__)

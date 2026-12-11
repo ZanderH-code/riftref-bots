@@ -5,6 +5,7 @@ import json
 import os
 import re
 import sqlite3
+import threading
 from pathlib import Path
 
 _RULE_NUM_RE = re.compile(r'^规则\s+(\d+(?:\.[0-9a-zA-Z]+)*)')
@@ -44,6 +45,7 @@ class RuleExcerptIndex:
     """Fast (~1ms) FTS5 index over all core rules, returning adjacent excerpts + parent clauses."""
 
     def __init__(self, entries: list[dict] | None = None, data_dir: str | Path | None = None):
+        self._lock = threading.Lock()
         self.by_num: dict[str, str] = {}
         self._conn = sqlite3.connect(':memory:', check_same_thread=False)
         self._conn.execute(
@@ -79,6 +81,15 @@ class RuleExcerptIndex:
     def __len__(self) -> int:
         return len(self.by_num)
 
+    def close(self) -> None:
+        with self._lock:
+            if self._conn is not None:
+                try:
+                    self._conn.close()
+                except sqlite3.Error:
+                    pass
+                self._conn = None
+
     def retrieve(
         self,
         question: str,
@@ -106,11 +117,16 @@ class RuleExcerptIndex:
         if terms and len(self.by_num) > 0:
             fts_query = ' OR '.join(f'"{t}"' for t in terms)
             try:
-                cur = self._conn.execute(
-                    'SELECT rule_num FROM rules_fts WHERE rules_fts MATCH ? ORDER BY bm25(rules_fts) LIMIT ?',
-                    (fts_query, top_k),
-                )
-                for (num,) in cur.fetchall():
+                with self._lock:
+                    if self._conn is not None:
+                        cur = self._conn.execute(
+                            'SELECT rule_num FROM rules_fts WHERE rules_fts MATCH ? ORDER BY bm25(rules_fts) LIMIT ?',
+                            (fts_query, top_k),
+                        )
+                        rows = cur.fetchall()
+                    else:
+                        rows = []
+                for (num,) in rows:
                     _add(num)
             except sqlite3.OperationalError:
                 pass

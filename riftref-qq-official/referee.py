@@ -295,60 +295,147 @@ def load_glossary():
 
 GLOSSARY = load_glossary()
 
+_GLOSSARY_CACHE = {'src': None, 'aliases': None, 'pattern': None}
+_EN_TERM_RE = re.compile(r'[a-z]+(?:[- ][a-z]+)*', re.I)
+_SEARCH_TERM_RE = re.compile(r'[a-z0-9]+(?:[-./][a-z0-9]+)*|[\u4e00-\u9fff]+')
+_SEARCH_RULE_NUM_RE = re.compile(r'\d{3}(?:\.\w+)*')
+_SOURCE_HAY_CACHE = {}
+
+
+def _get_glossary_index():
+    if _GLOSSARY_CACHE['src'] is GLOSSARY and _GLOSSARY_CACHE['pattern'] is not None:
+        return _GLOSSARY_CACHE['aliases'], _GLOSSARY_CACHE['pattern']
+    aliases = {}
+    for name, entry in GLOSSARY.items():
+        terms = entry['terms'] if isinstance(entry, dict) else entry
+        aliases.setdefault(name.casefold(), []).extend(t.casefold() for t in terms)
+        if isinstance(entry, dict) and entry.get('source') == '卡面对照':
+            for term in terms:
+                if _EN_TERM_RE.fullmatch(term):
+                    aliases.setdefault(term.casefold(), []).extend(t.casefold() for t in (name, *terms))
+    ordered = sorted(aliases, key=len, reverse=True)
+    parts = []
+    for a in ordered:
+        esc = re.escape(a)
+        if a and a[0].isascii():
+            parts.append(r'(?<![A-Za-z0-9])' + esc + r'(?![A-Za-z0-9])')
+        else:
+            parts.append(esc)
+    pattern = re.compile('|'.join(parts)) if parts else None
+    _GLOSSARY_CACHE['src'] = GLOSSARY
+    _GLOSSARY_CACHE['aliases'] = aliases
+    _GLOSSARY_CACHE['pattern'] = pattern
+    return aliases, pattern
+
 
 def expand_glossary(query):
     # Match English keyword equivalents as whole words as well as Chinese aliases.
     query = query.casefold()
-    aliases = {}
-    for name, entry in GLOSSARY.items():
-        terms = entry['terms'] if isinstance(entry, dict) else entry
-        aliases.setdefault(name.casefold(), []).extend(terms)
-        if isinstance(entry, dict) and entry.get('source') == '卡面对照':
-            for term in terms:
-                if re.fullmatch(r'[a-z]+(?:[- ][a-z]+)*', term, re.I):
-                    aliases.setdefault(term.casefold(), []).extend([name, *terms])
+    aliases, pattern = _get_glossary_index()
+    if not pattern:
+        return []
     expanded = []
-    i = 0
-    ordered = sorted(aliases, key=len, reverse=True)
-    def matches(alias, position):
-        if not query.startswith(alias, position):
-            return False
-        if not alias[0].isascii():
-            return True
-        before = query[position-1:position]
-        after = query[position+len(alias):position+len(alias)+1]
-        return not (before.isascii() and before.isalnum()) and not (after.isascii() and after.isalnum())
-
-    while i < len(query):
-        alias = next((a for a in ordered if matches(a, i)), None)
-        if alias:
-            expanded.extend(term.casefold() for term in aliases[alias])
-            i += len(alias)
-        else:
-            i += 1
+    for m in pattern.finditer(query):
+        expanded.extend(aliases[m.group(0)])
     return expanded
+
+
+def _get_source_haystacks(entries):
+    key = (id(entries), len(entries))
+    cached = _SOURCE_HAY_CACHE.get(key)
+    if cached is not None and cached[3] is entries:
+        return cached[0], cached[1], cached[2]
+    built = []
+    use_index = len(entries) >= 64
+    postings = {} if use_index else None
+    kw_postings = {} if use_index else None
+    for doc_id, entry in enumerate(entries):
+        title = entry['title'].casefold()
+        text = entry['text']
+        kws = tuple(k.casefold() for k in entry['keywords'] if len(k) >= 2)
+        hay = ' '.join([title, text, *entry['keywords']]).casefold()
+        is_core = 'core rules' in title
+        built.append((entry, title, text, kws, hay, is_core))
+        if use_index:
+            seen = set()
+            n = len(hay)
+            for i in range(n - 1):
+                bg = hay[i:i + 2]
+                if bg not in seen:
+                    seen.add(bg)
+                    postings.setdefault(bg, []).append(doc_id)
+            for k in kws:
+                kw_postings.setdefault(k[:2], []).append(doc_id)
+    res = (built, postings, kw_postings, entries)
+    if use_index:
+        if len(_SOURCE_HAY_CACHE) >= 16:
+            _SOURCE_HAY_CACHE.clear()
+        _SOURCE_HAY_CACHE[key] = res
+    return built, postings, kw_postings
 
 
 def search(query, entries, limit=6):
     q = query.strip().casefold()
-    if not q:
+    if not q or not entries:
         return []
     expanded = expand_glossary(q)
-    terms = re.findall(r'[a-z0-9]+(?:[-./][a-z0-9]+)*|[\u4e00-\u9fff]+', q) + expanded
+    expanded_set = set(expanded)
+    terms = _SEARCH_TERM_RE.findall(q) + expanded
+    long_terms = [t for t in terms if len(t) >= 2]
+    rule_terms = [
+        (t, t in expanded_set, re.compile(r'^' + re.escape(t) + r'\.(?:\s|$)', re.I))
+        for t in terms if _SEARCH_RULE_NUM_RE.fullmatch(t)
+    ]
     # Chinese questions often have no spaces; use configured aliases as substrings.
+    built, postings, kw_postings = _get_source_haystacks(entries)
+    q_ge_3 = len(q) >= 3
+    if postings is None:
+        cand_ids = range(len(built))
+    else:
+        cand_ids = set()
+        if q_ge_3:
+            p = postings.get(q[:2])
+            if p:
+                cand_ids.update(p)
+        for t in long_terms:
+            p1 = postings.get(t[:2])
+            if not p1:
+                continue
+            if len(t) >= 4:
+                p2 = postings.get(t[-2:])
+                if not p2:
+                    continue
+                if len(p1) <= len(p2):
+                    p2s = set(p2)
+                    for d in p1:
+                        if d in p2s:
+                            cand_ids.add(d)
+                else:
+                    p1s = set(p1)
+                    for d in p2:
+                        if d in p1s:
+                            cand_ids.add(d)
+            else:
+                cand_ids.update(p1)
+        for i in range(len(q) - 1):
+            kp = kw_postings.get(q[i:i + 2])
+            if kp:
+                cand_ids.update(kp)
     scored = []
-    for entry in entries:
-        title = entry['title'].casefold()
-        hay = ' '.join([title, entry['text'], *entry['keywords']]).casefold()
-        score = (8 if len(q) >= 3 and q in hay else 0)
-        score += sum(4 for k in entry['keywords'] if len(k) >= 2 and k.casefold() in q)
-        score += sum((3 if t in title else 1) for t in terms if len(t) >= 2 and t in hay)
+    for doc_id in cand_ids:
+        entry, title, text, kws, hay, is_core = built[doc_id]
+        score = (8 if q_ge_3 and q in hay else 0)
+        if kws:
+            score += sum(4 for k in kws if k in q)
+        if long_terms:
+            score += sum((3 if t in title else 1) for t in long_terms if t in hay)
         # Rule references match the start of a rule, not incidental examples or 701.20.
-        score += sum(20 for t in terms if re.fullmatch(r'\d{3}(?:\.\w+)*', t) and (t not in expanded or 'core rules' in title) and re.match(r'^' + re.escape(t) + r'\.(?:\s|$)', entry['text'], re.I))
+        if rule_terms:
+            score += sum(20 for _, in_exp, pat in rule_terms if (not in_exp or is_core) and pat.match(text))
         if score:
-            scored.append((score, entry))
-    scored.sort(key=lambda item: -item[0])
-    return [e for _, e in scored[:limit]]
+            scored.append((score, doc_id, entry))
+    scored.sort(key=lambda item: (-item[0], item[1]))
+    return [e for _, _, e in scored[:limit]]
 
 
 from riftref_core.text_utils import (
@@ -846,9 +933,59 @@ def drop_unconfirmed_same_base(evidence, question, cards=None):
     return kept
 
 
+_RETRIEVE_CARD_CACHE = {}
+_NORM_CARD_RE = re.compile(r'[\W_]', flags=re.UNICODE)
+
+
+def _get_retrieve_card_index(cards):
+    key = (id(cards), len(cards))
+    cached = _RETRIEVE_CARD_CACHE.get(key)
+    if cached is not None and cached['src'] is cards:
+        return cached
+    norm = lambda v: _NORM_CARD_RE.sub('', str(v or '')).casefold()
+    sorted_cards = sorted(cards, key=lambda c: max(len(c.get('name', '')), len(c.get('englishName', ''))), reverse=True)
+    card_alias_entries = []
+    hero_by_base = {}
+    legends_by_tag = {}
+    by_name_cf = {}
+    by_code_cf = {}
+    for card in sorted_cards:
+        aliases = (card.get('name', ''), card.get('localizedBaseName', ''), card.get('englishName', ''), card.get('publicCode', ''))
+        norm_long = tuple(norm(a) for a in aliases if a and len(a) >= 2)
+        norm_short = tuple((a, norm(a)) for a in aliases if a and len(a) == 1)
+        card_alias_entries.append((card, norm_long, norm_short))
+    for card in cards:
+        base = card.get('localizedBaseName', '')
+        ctypes = card.get('cardTypes', [])
+        if base and '英雄单位' in ctypes:
+            hero_by_base.setdefault(base, []).append(card)
+        if '传奇' in ctypes:
+            for tag in card.get('tags', []):
+                legends_by_tag.setdefault(tag.casefold(), []).append(card)
+        ncf = card.get('name', '').casefold()
+        if ncf and ncf not in by_name_cf:
+            by_name_cf[ncf] = card
+        ccf = card.get('publicCode', '').casefold()
+        if ccf and ccf not in by_code_cf:
+            by_code_cf[ccf] = card
+    built = {
+        'src': cards,
+        'tag_aliases': champion_tag_aliases(cards),
+        'alias_entries': card_alias_entries,
+        'hero_by_base': hero_by_base,
+        'legends_by_tag': legends_by_tag,
+        'by_name_cf': by_name_cf,
+        'by_code_cf': by_code_cf,
+    }
+    if len(_RETRIEVE_CARD_CACHE) >= 8:
+        _RETRIEVE_CARD_CACHE.clear()
+    _RETRIEVE_CARD_CACHE[key] = built
+    return built
+
+
 def retrieve_multi_source_evidence(question, total_limit=6, search_tool=None):
     """Question-driven, in-process retrieval over migrated RiftRef data."""
-    from riftsearch import DATA, search as local_search
+    from riftsearch import DATA, get_indexes, search as local_search
     search_tool = search_tool or local_search
     text = str(question or '').strip()
     if not text or total_limit <= 0:
@@ -864,38 +1001,44 @@ def retrieve_multi_source_evidence(question, total_limit=6, search_tool=None):
             return []
     # Resolve explicit card names, base champion names, English names and codes.
     cards = DATA.get('cards', [])
-    lower = text.casefold()
+    cidx = _get_retrieve_card_index(cards)
     matched = []
-    normalize_card_text = lambda value: re.sub(r'[\W_]', '', str(value or ''), flags=re.UNICODE).casefold()
-    normalized_text = normalize_card_text(text)
+    matched_ids = set()
+    def _add_matched(c):
+        cid = id(c)
+        if cid not in matched_ids:
+            matched_ids.add(cid)
+            matched.append(c)
+    normalized_text = _NORM_CARD_RE.sub('', text).casefold()
     single_char_names=set(re.findall(r'([一-鿿])(?:的(?:效果|技能|卡面)|效果|技能|是什么|怎么|如何|移动|触发)',text))
     for nickname, base in CHAMPION_NICKNAMES.items():
         if nickname in text:
-            matched.extend(c for c in cards if c.get('localizedBaseName') == base
-                           and '英雄单位' in c.get('cardTypes', []) and c not in matched)
-    for _, legends in find_legend_mentions(text, cards, champion_tag_aliases(cards)):
-        matched.extend(card for card in legends if card not in matched)
+            for c in cidx['hero_by_base'].get(base, ()):
+                _add_matched(c)
+    for _, legends in find_legend_mentions(text, cards, cidx['tag_aliases']):
+        for card in legends:
+            _add_matched(card)
     selected_line='\n'.join(re.findall(r'已确认卡牌：([^\n]+)',text))
-    for card in sorted(cards, key=lambda c: max(len(c.get('name','')), len(c.get('englishName',''))), reverse=True):
-        aliases = (card.get('name',''), card.get('localizedBaseName',''), card.get('englishName',''), card.get('publicCode',''))
-        if any(alias and (len(alias)>=2 or alias in selected_line or alias in single_char_names)
-               and normalize_card_text(alias) in normalized_text for alias in aliases):
-            if card not in matched: matched.append(card)
+    for card, norm_long, norm_short in cidx['alias_entries']:
+        if any(na and na in normalized_text for na in norm_long) or (
+            norm_short and any((a in selected_line or a in single_char_names) and na in normalized_text for a, na in norm_short)
+        ):
+            _add_matched(card)
     # Champion aliases expand references such as “阿狸头” to tagged Legends.
-    for card in cards:
-        base=card.get('localizedBaseName','')
-        if base and base in text and '英雄单位' in card.get('cardTypes', []):
-            tag=card.get('englishName','').partition(',')[0].casefold()
+    for base, heroes in cidx['hero_by_base'].items():
+        if base in text:
             legend_mention=re.search(re.escape(base)+r'\s*(?:的\s*)?(?:传奇头|传奇牌|传奇|头)(?!疼|痛|晕|发|部|颅|脑|绪)',text)
             if legend_mention:
-                matched.extend(c for c in cards if '传奇' in c.get('cardTypes', [])
-                               and tag in {x.casefold() for x in c.get('tags',[])} and c not in matched)
+                for card in heroes:
+                    tag=card.get('englishName','').partition(',')[0].casefold()
+                    for lc in cidx['legends_by_tag'].get(tag, ()):
+                        _add_matched(lc)
     confirmed_names=[re.sub(r'\s*[（(][A-Za-z0-9/-]+[）)]\s*$', '', name).strip()
                      for name in re.findall(r'已确认卡牌：([^\n]+)',text)]
     confirmed_cards=[]
     for name in confirmed_names:
-        chosen=next((c for c in cards if c.get('name','').casefold()==name.casefold()
-                     or c.get('publicCode','').casefold()==name.casefold()),None)
+        ncf = name.casefold()
+        chosen = cidx['by_name_cf'].get(ncf) or cidx['by_code_cf'].get(ncf)
         if chosen and chosen not in confirmed_cards: confirmed_cards.append(chosen)
     if confirmed_cards:
         confirmed_bases={c.get('localizedBaseName') for c in confirmed_cards if c.get('localizedBaseName')}
@@ -1172,11 +1315,7 @@ def retrieve_multi_source_evidence(question, total_limit=6, search_tool=None):
         others=[it for it in final if _ekey(it) not in protected_keys]
         final=must_keep+others[:max(0, hard_cap-len(must_keep))]
     # Stale rule-number guardrail: flag FAQ citations that no longer exist in current core rules.
-    current_core_codes = {
-        str(c.get('code') or '').strip()
-        for c in (DATA.get('core') or [])
-        if c.get('code')
-    }
+    current_core_codes = get_indexes(DATA)['current_core_codes']
     if current_core_codes:
         annotated = []
         for it in final:
@@ -1612,6 +1751,7 @@ class Judge:
                 if final_round:
                     raise ValueError('最后一轮仍请求工具')
                 messages.append(assistant_message(msg, self.router.current_model))
+                parsed_calls = []
                 for call in calls:
                     if call.get('function',{}).get('name')!='search_riftref': raise ValueError('未支持的工具调用')
                     args=json.loads(call['function'].get('arguments','{}'))
@@ -1621,8 +1761,30 @@ class Judge:
                         offset=min(5000,max(0,int(args.get('offset',0))))
                     except (TypeError,ValueError):
                         offset=0
-                    results=await asyncio.to_thread(self.search_tool,kind=args['kind'],query=args.get('query',''),card_name=args.get('card_name',''),rule_number=args.get('rule_number',''),limit=min(10,max(1,int(args.get('limit',6)))),domains=args.get('domains',''),card_type=args.get('card_type',''),offset=offset)
-                    if hasattr(results,'__await__'): results=await results
+                    parsed_calls.append((call, args, offset))
+
+                async def _run_tool_call(args, offset):
+                    res = await asyncio.to_thread(
+                        self.search_tool,
+                        kind=args['kind'],
+                        query=args.get('query', ''),
+                        card_name=args.get('card_name', ''),
+                        rule_number=args.get('rule_number', ''),
+                        limit=min(10, max(1, int(args.get('limit', 6)))),
+                        domains=args.get('domains', ''),
+                        card_type=args.get('card_type', ''),
+                        offset=offset,
+                    )
+                    if hasattr(res, '__await__'):
+                        res = await res
+                    return res
+
+                if len(parsed_calls) > 1:
+                    batch_results = await asyncio.gather(*(_run_tool_call(a, o) for _, a, o in parsed_calls))
+                else:
+                    batch_results = [await _run_tool_call(a, o) for _, a, o in parsed_calls]
+
+                for (call, _, _), results in zip(parsed_calls, batch_results):
                     added=append_evidence(results)
                     lines=[]
                     for number,item,is_new in added:

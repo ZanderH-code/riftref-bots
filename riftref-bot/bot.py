@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import time
 import urllib.error
 import urllib.request
@@ -15,6 +16,7 @@ from interaction_log import AsyncInteractionLog, utc_now
 
 import card_listing
 import nonebot
+import referee as referee_module
 import schedule_board
 from fastapi.responses import JSONResponse
 from nonebot.adapters.onebot.v11 import Adapter, Message, MessageEvent, MessageSegment
@@ -320,7 +322,7 @@ async def handle_message(event: MessageEvent):
         quoted = quoted.strip()
         if quoted and quoted not in text:
             text = f"{quoted}\n{text}".strip()
-    referee.maybe_reload_data()
+    await asyncio.to_thread(referee.maybe_reload_data)
     set_interaction(effective_text=text)
     card_match = re.match(r"^\s*查卡\s*(.*?)\s*$", text)
     if card_match:
@@ -328,7 +330,7 @@ async def handle_message(event: MessageEvent):
             set_interaction(processing_type="card")
         query = card_match.group(1)
         language, card_query, cards = await asyncio.to_thread(referee.card_candidates, query)
-        suggestion = referee.homophone_card_candidates(card_query) if card_query and not cards else None
+        suggestion = await asyncio.to_thread(referee.homophone_card_candidates, card_query) if card_query and not cards else None
         note = ""
         candidates = []
         if suggestion:
@@ -349,7 +351,10 @@ async def handle_message(event: MessageEvent):
             await send_listing(key, language, options, 1, note)
             return
         clear_choice(key)
-        responses = await asyncio.to_thread(referee.card_responses, query)
+        if len(cards) == 1:
+            responses = [await asyncio.to_thread(referee.render_card, cards[0], language)]
+        else:
+            responses = await asyncio.to_thread(referee.card_responses, query)
         for description, images in responses:
             await send_card(description, images)
         return
@@ -504,21 +509,15 @@ async def handle_message(event: MessageEvent):
             await send_logged(f"“{name}”可能指多张卡牌，请确认：\n{choices}\n回复编号或完整卡名继续回答（两分钟内有效）。")
             return
         clear_choice(key)
-    referee.maybe_reload_data()
     set_interaction(effective_text=text)
     answer = None
     if is_question:
         bridge_url = os.environ.get("JUDGE_BRIDGE_URL", "http://127.0.0.1:8092/v1/judge").strip()
         if bridge_url:
             def _call_bridge(q_text):
-                req = urllib.request.Request(
-                    bridge_url,
-                    data=json.dumps({"question": q_text}).encode("utf-8"),
-                    headers={"Content-Type": "application/json", "Accept": "application/json"},
-                    method="POST",
-                )
-                with urllib.request.urlopen(req, timeout=230) as resp:
-                    payload = json.load(resp)
+                body_bytes = json.dumps({"question": q_text}).encode("utf-8")
+                headers = {"Content-Type": "application/json", "Accept": "application/json"}
+                payload = referee_module._post_json_keepalive(bridge_url, body_bytes, headers, 230)
                 t = payload.get("text")
                 if (payload.get("type") != "CitationAnswer"
                         or not isinstance(t, str) or not t.strip()
@@ -538,10 +537,19 @@ async def handle_message(event: MessageEvent):
                 set_interaction(result="model_unavailable")
                 answer = ("问题较复杂，模型推理超时，请稍后重试。"
                           if bridge_http_err.code == 504 else "裁判服务暂时不可用，请稍后重试。")
-            except TimeoutError:
+            except (TimeoutError, socket.timeout):
                 nonebot.logger.warning("shared judge bridge timed out (230s)")
                 set_interaction(result="model_unavailable")
                 answer = "问题较复杂，模型推理超时，请稍后重试。"
+            except urllib.error.URLError as bridge_url_err:
+                if isinstance(getattr(bridge_url_err, "reason", None), (TimeoutError, socket.timeout)):
+                    nonebot.logger.warning("shared judge bridge timed out (230s)")
+                    set_interaction(result="model_unavailable")
+                    answer = "问题较复杂，模型推理超时，请稍后重试。"
+                else:
+                    nonebot.logger.warning(f"shared judge bridge unavailable ({type(bridge_url_err).__name__})")
+                    set_interaction(result="model_unavailable")
+                    answer = "裁判服务暂时不可用，请稍后重试。"
             except Exception as bridge_err:
                 nonebot.logger.warning(f"shared judge bridge unavailable ({type(bridge_err).__name__})")
                 set_interaction(result="model_unavailable")
@@ -566,16 +574,31 @@ async def handle_message(event: MessageEvent):
                 await send_logged(part)
 
 
+_UPRIGHT_IMAGE_CACHE = {}
+_UPRIGHT_IMAGE_CACHE_MAX = 48
+
+
 def upright_image(url):
+    cached = _UPRIGHT_IMAGE_CACHE.get(url)
+    if cached is not None:
+        return cached
     from PIL import Image
     request = urllib.request.Request(url, headers={"User-Agent": "riftref-bot"})
     with urllib.request.urlopen(request, timeout=20) as response:
-        image = Image.open(io.BytesIO(response.read()))
-    if image.height <= image.width:
-        return None
-    out = io.BytesIO()
-    image.rotate(90, expand=True).save(out, "PNG")
-    return out.getvalue()
+        raw = response.read()
+    with Image.open(io.BytesIO(raw)) as image:
+        if image.height <= image.width:
+            return None
+        rotated = image.rotate(90, expand=True)
+        if rotated.mode != "RGB":
+            rotated = rotated.convert("RGB")
+        out = io.BytesIO()
+        rotated.save(out, "JPEG", quality=85, optimize=True)
+        result = out.getvalue()
+    if len(_UPRIGHT_IMAGE_CACHE) >= _UPRIGHT_IMAGE_CACHE_MAX:
+        _UPRIGHT_IMAGE_CACHE.pop(next(iter(_UPRIGHT_IMAGE_CACHE)), None)
+    _UPRIGHT_IMAGE_CACHE[url] = result
+    return result
 
 
 async def image_segment(url):
@@ -594,8 +617,10 @@ async def send_card(description, images):
     body, separator, link = description.rpartition("\n更多信息: ")
     header, effect_separator, effects = (body if separator else description).partition("\n效果文本：\n")
     message = Message(MessageSegment.text(header))
-    for url in images:
-        message += await image_segment(url)
+    if images:
+        segments = await asyncio.gather(*(image_segment(url) for url in images))
+        for seg in segments:
+            message += seg
     if effect_separator:
         message += MessageSegment.text("\n效果文本：\n" + effects)
     if separator:

@@ -36,6 +36,12 @@ CARD_TEXT_PATTERNS: dict[str, list[str]] = {
     ],
 }
 
+_COMPILED_CARD_TEXT_PATTERNS: dict[str, tuple[re.Pattern[str], ...]] = {
+    cid: tuple(re.compile(pat) for pat in pats)
+    for cid, pats in CARD_TEXT_PATTERNS.items()
+}
+
+
 # Compact 8-line atomic table of verified Riftbound != MTG rules (every line bound to a rule number)
 RIFTBOUND_VS_MTG_CORE_TABLE = (
     '【符文战场核心差异速查（每条均对应现行规则号，严禁套用万智牌直觉）】\n'
@@ -84,8 +90,8 @@ def route_mechanism_cards(
         q_hits = sum(1 for kw in card.get('triggers', []) if kw in q)
         c_hits = 0
         if card_corpus:
-            for pat in CARD_TEXT_PATTERNS.get(cid, []):
-                if re.search(pat, card_corpus):
+            for pat in _COMPILED_CARD_TEXT_PATTERNS.get(cid, ()):
+                if pat.search(card_corpus):
                     c_hits += 1
         # Card-text regex hit alone is sufficient (weight +3); question needs min_hits
         if c_hits > 0 or q_hits >= int(card.get('min_hits', 2)):
