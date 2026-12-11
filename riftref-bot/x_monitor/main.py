@@ -8,6 +8,7 @@ sent for an account before its first poll records the newest tweet id.
 import json
 import logging
 import os
+import re
 import tempfile
 import time
 from dataclasses import dataclass
@@ -204,8 +205,41 @@ def _alert(directory, account, now):
     return identifier
 
 
+_TRAILING_TCO_RE = re.compile(r"(?:\s+|^)(https?://t\.co/[A-Za-z0-9]+)\s*$")
+
+
+def _strip_media_tco(tweet, text):
+    """Strip X's auto-appended media t.co shortlink while keeping genuine external URLs."""
+    if not isinstance(text, str) or "t.co/" not in text:
+        return text
+    media_urls = set()
+    external_urls = set()
+    if isinstance(tweet, dict):
+        for container_key in ("extendedEntities", "entities"):
+            container = tweet.get(container_key)
+            if not isinstance(container, dict):
+                continue
+            for item in container.get("media") or ():
+                if isinstance(item, dict) and isinstance(item.get("url"), str):
+                    media_urls.add(item["url"].strip())
+            for item in container.get("urls") or ():
+                if isinstance(item, dict) and isinstance(item.get("url"), str):
+                    expanded = str(item.get("expanded_url") or "")
+                    if "/photo/" not in expanded and "/video/" not in expanded:
+                        external_urls.add(item["url"].strip())
+    cleaned = text
+    for url in media_urls:
+        if url:
+            cleaned = cleaned.replace(url, "")
+    match = _TRAILING_TCO_RE.search(cleaned)
+    if match and match.group(1) not in external_urls:
+        cleaned = cleaned[:match.start()]
+    return re.sub(r"[ \t]+\n", "\n", cleaned).strip()
+
+
 def _build_text(tweet, account, deps, translate_enabled):
     original = tweet.get("text") if isinstance(tweet.get("text"), str) else ""
+    original = _strip_media_tco(tweet, original)
     if not translate_enabled:
         return original
     try:
