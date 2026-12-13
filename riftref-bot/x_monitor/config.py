@@ -15,10 +15,15 @@ DEFAULT_KEY_FILE = "~/.config/riftref-x/twitterapi.key"
 MIN_INTERVAL_SECONDS = 60
 MAX_INTERVAL_SECONDS = 3600
 DEFAULT_INTERVAL_SECONDS = 300
-DISCOVERY_METHODS = ("search", "last_tweets")
+DISCOVERY_METHODS = ("search", "last_tweets", "rss")
 DEFAULT_DISCOVERY = "search"
 DEFAULT_RSS_FALLBACK = True
-DEFAULT_RSS_BASE_URL = "https://fxtwitter.com"
+DEFAULT_RSS_BASE_URL = "https://nitter.netbub.com"
+DEFAULT_RSS_BASE_URLS = (
+    "https://nitter.netbub.com",
+    "https://nitter.mizuki.st",
+    "https://xcopy.uk",
+)
 
 
 class ConfigError(Exception):
@@ -50,6 +55,7 @@ class Config:
     api_key: str = field(default="", repr=False)
     rss_fallback: bool = DEFAULT_RSS_FALLBACK
     rss_base_url: str = DEFAULT_RSS_BASE_URL
+    rss_base_urls: tuple[str, ...] = DEFAULT_RSS_BASE_URLS
 
     @property
     def key_present(self):
@@ -174,6 +180,13 @@ def load_config(path=None):
     discovery = _discovery(raw.get("discovery"))
     rss_fallback = bool(raw.get("rss_fallback", DEFAULT_RSS_FALLBACK))
     rss_base_url = _rss_base_url(raw.get("rss_base_url"))
+    raw_rss_urls = raw.get("rss_base_urls")
+    if isinstance(raw_rss_urls, list) and raw_rss_urls:
+        rss_base_urls = tuple(_rss_base_url(item) for item in raw_rss_urls)
+    elif raw.get("rss_base_url"):
+        rss_base_urls = (rss_base_url,)
+    else:
+        rss_base_urls = DEFAULT_RSS_BASE_URLS
 
     accounts_raw = raw.get("accounts", [])
     if not isinstance(accounts_raw, list):
@@ -200,4 +213,5 @@ def load_config(path=None):
 
     return Config(interval_seconds=interval, chromium_path=chromium_path, translate=translate,
                   accounts=tuple(accounts), discovery=discovery, api_key=api_key,
-                  rss_fallback=rss_fallback, rss_base_url=rss_base_url)
+                  rss_fallback=rss_fallback, rss_base_url=rss_base_url,
+                  rss_base_urls=rss_base_urls)

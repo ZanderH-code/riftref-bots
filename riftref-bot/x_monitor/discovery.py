@@ -19,7 +19,12 @@ import xml.etree.ElementTree as ElementTree
 
 API_URL = "https://api.twitterapi.io/twitter/user/last_tweets"
 SEARCH_URL = "https://api.twitterapi.io/twitter/tweet/advanced_search"
-RSS_BASE_URL = "https://fxtwitter.com"
+RSS_BASE_URL = "https://nitter.netbub.com"
+DEFAULT_RSS_BASE_URLS = (
+    "https://nitter.netbub.com",
+    "https://nitter.mizuki.st",
+    "https://xcopy.uk",
+)
 RSS_MAX_BYTES = 2_000_000
 RSS_HOSTS = frozenset(("x.com", "www.x.com", "twitter.com", "www.twitter.com",
                        "mobile.twitter.com", "fxtwitter.com"))
@@ -91,7 +96,7 @@ def _item_link(node):
     return (link or "").strip()
 
 
-def _parse_feed_item(node, screen_name):
+def _parse_feed_item(node, screen_name, extra_hosts=()):
     link = _item_link(node)
     try:
         parts = urllib.parse.urlsplit(link)
@@ -99,66 +104,68 @@ def _parse_feed_item(node, screen_name):
         return None
     if parts.scheme not in ("http", "https"):
         return None
-    if (parts.hostname or "").lower() not in RSS_HOSTS:
+    host = (parts.hostname or "").lower()
+    if host not in RSS_HOSTS and host not in extra_hosts:
         return None
     match = _RSS_STATUS_PATH.match(parts.path)
     if not match or match.group(1).casefold() != screen_name.casefold():
         return None
     identifier = str(int(match.group(2)))
 
+    title = _child_text(node, "title") or ""
     description = _child_text(node, "description")
     if description is not None:
         text = _description_text(description)
     else:
-        title = _child_text(node, "title")
-        text = title.strip() if title else ""
+        text = title.strip()
     images = [child.attrib.get("url") for child in node
               if _localname(child.tag) == "enclosure"]
     images = [url for url in images if isinstance(url, str) and url]
     created = _child_text(node, "pubDate")
+    is_reply = text.strip().startswith("@") or title.strip().startswith("R to @")
     return {
         "id": identifier,
         "text": text,
         "url": "https://x.com/%s/status/%s" % (screen_name, identifier),
         "createdAt": created if isinstance(created, str) else "",
-        "isReply": text.strip().startswith("@"),
+        "isReply": is_reply,
         "retweeted_tweet": None,
         "images": images,
         "channel": "rss",
     }
 
 
-def parse_feed(data, screen_name):
-    """Parse one fxtwitter RSS document into twitterapi-shaped tweet dicts.
+def parse_feed(data, screen_name, extra_hosts=()):
+    """Parse one RSS document into twitterapi-shaped tweet dicts.
 
     Only items whose ``link`` (or ``guid``) is ``/<author>/status/<digits>``
-    on a known X/Twitter host and whose author matches ``screen_name`` are
-    kept.  Retweets by other accounts therefore never appear; replies are
-    kept and filtered later by the pipeline.  Results are sorted by numeric
-    id, newest first, with duplicate ids collapsed.
+    on a known X/Twitter host (or the fetched mirror host) and whose author
+    matches ``screen_name`` are kept.  Retweets by other accounts therefore
+    never appear; replies are kept and filtered later by the pipeline.
+    Results are sorted by numeric id, newest first, with duplicate ids collapsed.
     """
     if isinstance(data, str):
         encoded = data.encode("utf-8", "replace")
     elif isinstance(data, (bytes, bytearray)):
         encoded = bytes(data)
     else:
-        raise UpstreamError("fxtwitter returned an unexpected payload")
+        raise UpstreamError("rss feed returned an unexpected payload")
     if len(encoded) > RSS_MAX_BYTES:
-        raise UpstreamError("fxtwitter feed is too large")
+        raise UpstreamError("rss feed is too large")
     try:
         root = ElementTree.fromstring(encoded)
     except (ElementTree.ParseError, ValueError):
-        raise UpstreamError("fxtwitter returned invalid XML") from None
+        raise UpstreamError("rss feed returned invalid XML") from None
     if _localname(root.tag) != "rss":
-        raise UpstreamError("fxtwitter returned an unexpected document")
+        raise UpstreamError("rss feed returned an unexpected document")
     channel = next((child for child in root if _localname(child.tag) == "channel"), None)
     if channel is None:
-        raise UpstreamError("fxtwitter feed has no channel")
+        raise UpstreamError("rss feed has no channel")
     tweets = {}
     for node in channel:
         if _localname(node.tag) != "item":
             continue
-        item = _parse_feed_item(node, screen_name)
+        item = _parse_feed_item(node, screen_name, extra_hosts=extra_hosts)
         if item is not None:
             tweets.setdefault(item["id"], item)
     return sorted(tweets.values(), key=lambda item: int(item["id"]), reverse=True)
@@ -186,9 +193,16 @@ class RssClient:
     XML fail immediately.
     """
 
-    def __init__(self, base_url=RSS_BASE_URL, timeout=15, retries=1,
+    def __init__(self, base_url=None, base_urls=None, timeout=15, retries=1,
                  retry_delay=3.0, clock=time.monotonic, sleep=time.sleep):
-        self.base_url = (base_url or RSS_BASE_URL).rstrip("/")
+        if base_urls:
+            urls = tuple(u.rstrip("/") for u in base_urls if isinstance(u, str) and u.strip())
+        elif base_url:
+            urls = (base_url.rstrip("/"),)
+        else:
+            urls = DEFAULT_RSS_BASE_URLS
+        self.base_urls = urls or DEFAULT_RSS_BASE_URLS
+        self.base_url = self.base_urls[0]
         self.timeout = timeout
         self.retries = max(0, int(retries))
         self.retry_delay = max(0.0, float(retry_delay))
@@ -210,17 +224,19 @@ class RssClient:
         except urllib.error.HTTPError as error:
             status = error.code
             if status == 429:
-                raise RateLimitError("fxtwitter rate limited (HTTP 429)") from None
-            raise UpstreamError("fxtwitter upstream failure (HTTP %d)" % status,
+                raise RateLimitError("rss rate limited (HTTP 429)") from None
+            raise UpstreamError("rss upstream failure (HTTP %d)" % status,
                                 status=status) from None
         except (urllib.error.URLError, TimeoutError, socket.timeout) as error:
-            raise NetworkError("fxtwitter network failure (%s)" % type(error).__name__) from None
+            raise NetworkError("rss network failure (%s)" % type(error).__name__) from None
 
-    def feed_tweets(self, screen_name, include_replies=False, include_retweets=False):
-        url = "%s/%s/feed.xml" % (self.base_url, urllib.parse.quote(screen_name, safe=""))
+    def _fetch_mirror(self, base, screen_name):
+        host = (urllib.parse.urlsplit(base).hostname or "").lower()
+        suffix = "feed.xml" if "fxtwitter" in host else "rss"
+        url = "%s/%s/%s" % (base, urllib.parse.quote(screen_name, safe=""), suffix)
         request = urllib.request.Request(
             url,
-            headers={"User-Agent": "riftref-bot", "Accept": "application/rss+xml"},
+            headers={"User-Agent": "riftref-bot", "Accept": "application/rss+xml, application/xml, */*"},
             method="GET",
         )
         attempt = 0
@@ -236,8 +252,19 @@ class RssClient:
                 continue
             break
         if len(raw) > RSS_MAX_BYTES:
-            raise UpstreamError("fxtwitter feed is too large")
-        return parse_feed(raw, screen_name)
+            raise UpstreamError("rss feed is too large")
+        return parse_feed(raw, screen_name, extra_hosts=(host,) if host else ())
+
+    def feed_tweets(self, screen_name, include_replies=False, include_retweets=False):
+        last_error = None
+        for base in self.base_urls:
+            try:
+                return self._fetch_mirror(base, screen_name)
+            except DiscoveryError as error:
+                last_error = error
+        if last_error is not None:
+            raise last_error
+        return []
 
 
 class TwitterApiClient:

@@ -145,6 +145,14 @@ def _discover(account, cfg, state, client, fallback, now):
     """
     screen_name = account.screen_name
     timestamp = _timestamp(now)
+    if getattr(cfg, "discovery", "") == "rss":
+        if fallback is None:
+            raise RuntimeError("rss client not configured")
+        tweets = fallback.feed_tweets(screen_name,
+                                      include_replies=account.include_replies,
+                                      include_retweets=account.include_retweets)
+        state.set_channel_state(screen_name, channel="rss")
+        return tweets, "rss"
     if fallback is None or not getattr(cfg, "rss_fallback", True):
         return _fetch(client, account, cfg, state), "primary"
 
@@ -382,7 +390,7 @@ def main():
                 pass
             time.sleep(60)
             continue
-        if not cfg.key_present:
+        if cfg.discovery != "rss" and not cfg.key_present:
             if not idle_logged:
                 logger.warning("x monitor idle: no twitterapi.io key configured")
                 idle_logged = True
@@ -396,7 +404,8 @@ def main():
         try:
             client = TwitterApiClient(cfg.api_key, retries=REQUEST_RETRIES,
                                       min_interval=REQUEST_MIN_INTERVAL_SECONDS)
-            fallback = RssClient(base_url=cfg.rss_base_url) if cfg.rss_fallback else None
+            fallback = (RssClient(base_urls=cfg.rss_base_urls)
+                        if (cfg.rss_fallback or cfg.discovery == "rss") else None)
             run_once(cfg, StateStore(state_path), client,
                      deps=Deps(outbox_dir=outbox_dir), fallback=fallback)
         except Exception as error:
