@@ -238,6 +238,198 @@ class DiscordMonitorTests(unittest.TestCase):
             self.assertTrue((outbox / "sent" / "discord-1-102-0.png").is_file())
             self.assertTrue((outbox / "sent" / "discord-1-102-1.jpg").is_file())
 
+    def test_compress_image_resizes_large_png_to_smaller_jpeg(self):
+        import io
+        from PIL import Image
+        from discord_monitor.client import compress_image
+
+        buf = io.BytesIO()
+        Image.new("RGBA", (2400, 1600), (80, 140, 220, 255)).save(buf, format="PNG")
+        raw = buf.getvalue()
+        compressed, ext = compress_image(raw, ".png")
+        self.assertEqual(ext, ".jpg")
+        with Image.open(io.BytesIO(compressed)) as out_img:
+            self.assertLessEqual(max(out_img.size), 1280)
+
+    def test_image_download_failure_retries_then_degrades_and_uses_proxy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_path = Path(tmp) / "discord-monitor.json"
+            cfg_path.write_text(
+                json.dumps(
+                    {
+                        "bot_token": "tok",
+                        "translate": False,
+                        "channels": [
+                            {"channel_id": "1483954290673586207", "name": "reveals", "group_ids": [1026736485]}
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            cfg = load_config(cfg_path)
+            state = StateStore(Path(tmp) / "state.json")
+            state.set_last_id("1483954290673586207", "100")
+            outbox = Path(tmp) / "outbox"
+
+            # Pure image message: fails 2 times (cursor held), 3rd time degrades and advances
+            msg_fail = {
+                "id": "105",
+                "type": 0,
+                "author": {"id": "999", "bot": True},
+                "content": "",
+                "attachments": [
+                    {"filename": "x.png", "content_type": "image/png", "url": "https://cdn.example/bad.png"}
+                ],
+                "embeds": [],
+            }
+            client = FakeDiscordClient([ [msg_fail], [msg_fail], [msg_fail] ], images={})
+            deps = Deps(outbox_dir=str(outbox), translate=lambda t: t)
+
+            r1 = poll_once(cfg, state, client, deps=deps, now=1700000000)
+            self.assertEqual(r1["items"], 0)
+            self.assertEqual(state.last_id("1483954290673586207"), "100")
+
+            r2 = poll_once(cfg, state, client, deps=deps, now=1700000060)
+            self.assertEqual(r2["items"], 0)
+            self.assertEqual(state.last_id("1483954290673586207"), "100")
+
+            r3 = poll_once(cfg, state, client, deps=deps, now=1700000120)
+            self.assertEqual(r3["items"], 1)
+            self.assertEqual(state.last_id("1483954290673586207"), "105")
+            payload = json.loads((outbox / "discord-1483954290673586207-105.json").read_text(encoding="utf-8"))
+            self.assertIn("图片获取失败", payload["text"])
+
+            # Proxy fallback works when primary url fails
+            msg_proxy = {
+                "id": "106",
+                "type": 0,
+                "author": {"id": "999", "bot": True},
+                "content": "# Card",
+                "attachments": [
+                    {
+                        "filename": "p.png",
+                        "content_type": "image/png",
+                        "url": "https://cdn.example/down.png",
+                        "proxy_url": "https://media.example/ok.png",
+                    }
+                ],
+                "embeds": [],
+            }
+            client2 = FakeDiscordClient([[msg_proxy]], images={"https://media.example/ok.png": (b"OKIMG", ".png")})
+            r4 = poll_once(cfg, state, client2, deps=deps, now=1700000180)
+            self.assertEqual(r4["items"], 1)
+            p106 = json.loads((outbox / "discord-1483954290673586207-106.json").read_text(encoding="utf-8"))
+            self.assertEqual(p106["images"], ["discord-1483954290673586207-106-0.png"])
+
+    def test_empty_channel_baseline_and_english_unchanged_translation_marker(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_path = Path(tmp) / "discord-monitor.json"
+            cfg_path.write_text(
+                json.dumps(
+                    {
+                        "bot_token": "tok",
+                        "translate": True,
+                        "channels": [
+                            {"channel_id": "1483954290673586207", "name": "reveals", "group_ids": [1026736485]}
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            cfg = load_config(cfg_path)
+            state = StateStore(Path(tmp) / "state.json")
+            outbox = Path(tmp) / "outbox"
+            client = FakeDiscordClient(
+                [
+                    [],
+                    [
+                        {
+                            "id": "9999999999999999999",
+                            "type": 12,  # system follow message, must be ignored
+                            "author": {"id": "1", "bot": True},
+                            "content": "followed channel",
+                            "attachments": [],
+                            "embeds": [],
+                        },
+                        {
+                            "id": "9999999999999999998",
+                            "type": 0,
+                            "author": {"id": "1", "bot": True},
+                            "content": "# Legacy Runes",
+                            "attachments": [],
+                            "embeds": [],
+                        },
+                    ],
+                ]
+            )
+            deps = Deps(outbox_dir=str(outbox), translate=lambda text: text)
+            poll_once(cfg, state, client, deps=deps, now=1700000000)
+            self.assertIsNotNone(state.last_id("1483954290673586207"))
+
+            res = poll_once(cfg, state, client, deps=deps, now=1700000060)
+            self.assertEqual(res["items"], 1)
+            payload = json.loads(
+                (outbox / "discord-1483954290673586207-9999999999999999998.json").read_text(encoding="utf-8")
+            )
+            self.assertIn("（译文不可用）", payload["text"])
+
+    def test_bot_outbox_dedup_cleans_multi_images_and_final_attempt_falls_back_to_text(self):
+        if "bot" in sys.modules:
+            riftref_bot = sys.modules["bot"]
+        else:
+            with mock.patch("referee.Referee", return_value=mock.MagicMock()):
+                import bot as riftref_bot
+
+        with tempfile.TemporaryDirectory() as tmp:
+            outbox = Path(tmp)
+            (outbox / "sent").mkdir()
+            (outbox / "sent" / "discord-1-200.json").write_text("{}", encoding="utf-8")
+            (outbox / "discord-1-200.json").write_text(
+                json.dumps({"group_ids": [1], "text": "dup", "images": ["discord-1-200-0.png", "discord-1-200-1.jpg"]}),
+                encoding="utf-8",
+            )
+            (outbox / "discord-1-200-0.png").write_bytes(b"A")
+            (outbox / "discord-1-200-1.jpg").write_bytes(b"B")
+
+            fake_bot = AsyncMock()
+            sent = asyncio.run(riftref_bot.send_outbox_once(fake_bot, str(outbox)))
+            self.assertEqual(sent, 0)
+            self.assertFalse((outbox / "discord-1-200.json").exists())
+            self.assertFalse((outbox / "discord-1-200-0.png").exists())
+            self.assertFalse((outbox / "discord-1-200-1.jpg").exists())
+
+            # Final retry falls back to text-only when image send fails
+            (outbox / "discord-1-201-0.jpg").write_bytes(b"BIGIMG")
+            (outbox / "discord-1-201.json").write_text(
+                json.dumps({"group_ids": [1026736485], "text": "【新卡发布】\n卡名", "images": ["discord-1-201-0.jpg"]}),
+                encoding="utf-8",
+            )
+            riftref_bot._outbox_set_attempt_state(str(outbox), "discord-1-201.json", riftref_bot.OUTBOX_MAX_ATTEMPTS - 1, (), 0.0)
+
+            calls = []
+            async def flaky_send(group_id, message):
+                calls.append(message)
+                if any(s.type == "image" for s in message):
+                    raise RuntimeError("payload too large")
+            fake_bot2 = mock.MagicMock()
+            fake_bot2.send_group_msg = AsyncMock(side_effect=flaky_send)
+            sent2 = asyncio.run(riftref_bot.send_outbox_once(fake_bot2, str(outbox)))
+            self.assertEqual(sent2, 1)
+            self.assertEqual(len(calls), 2)
+            self.assertIn("图片发送失败", str(calls[1]))
+
+    def test_monitor_heartbeat_check(self):
+        import monitor
+
+        with tempfile.TemporaryDirectory() as tmp:
+            hb = Path(tmp) / "discord-heartbeat.json"
+            self.assertIsNone(monitor.check_heartbeat(hb, 600, "Discord 监控", now=1000))
+            hb.write_text(json.dumps({"ts": 900, "ok": True, "errors": []}), encoding="utf-8")
+            self.assertIsNone(monitor.check_heartbeat(hb, 600, "Discord 监控", now=1000))
+            self.assertEqual(monitor.check_heartbeat(hb, 600, "Discord 监控", now=2000), "Discord 监控心跳超时")
+            hb.write_text(json.dumps({"ts": 1990, "ok": False, "errors": ["err"]}), encoding="utf-8")
+            self.assertEqual(monitor.check_heartbeat(hb, 600, "Discord 监控", now=2000), "Discord 监控运行报错")
+
 
 if __name__ == "__main__":
     unittest.main()

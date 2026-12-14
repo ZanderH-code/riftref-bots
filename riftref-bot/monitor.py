@@ -1,10 +1,14 @@
+import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
 
 STATE = Path(os.environ.get("STATE_DIRECTORY", "/var/tmp")) / "riftref-monitor-failures"
+OUTBOX_DIR = Path(os.environ.get("X_OUTBOX_DIR", "/home/ubuntu/riftref-bot/x-outbox"))
+
 
 def read_health(url):
     try:
@@ -12,6 +16,24 @@ def read_health(url):
             return response.status == 200
     except (OSError, ValueError):
         return False
+
+
+def check_heartbeat(path, max_age_seconds, label, now=None):
+    path = Path(path)
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        ts = float(data["ts"])
+        ok = bool(data.get("ok"))
+    except (OSError, ValueError, KeyError, TypeError):
+        return f"{label}心跳异常"
+    current = time.time() if now is None else float(now)
+    if not ok:
+        return f"{label}运行报错"
+    if current - ts > max_age_seconds:
+        return f"{label}心跳超时"
+    return None
 
 
 def problems():
@@ -24,6 +46,13 @@ def problems():
     bridge_health = os.environ.get("JUDGE_BRIDGE_HEALTH_URL", "http://127.0.0.1:8092/v1/health").strip()
     if bridge_health and not read_health(bridge_health):
         result.append("共享裁判桥接服务异常")
+    for fname, max_age, label in (
+        ("discord-heartbeat.json", 600, "Discord 监控"),
+        ("x-heartbeat.json", 3600, "X 监控"),
+    ):
+        issue = check_heartbeat(OUTBOX_DIR / fname, max_age, label)
+        if issue:
+            result.append(issue)
     return result
 
 

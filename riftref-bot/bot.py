@@ -864,6 +864,34 @@ def _outbox_move(directory, subdirectory, path):
     shutil.move(path, os.path.join(target_directory, os.path.basename(path)))
 
 
+_OUTBOX_IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp", ".gif")
+
+
+def _outbox_related_images(directory, name, item=None):
+    paths = []
+    seen = set()
+    for p in _outbox_image_paths(directory, name, item):
+        if p not in seen:
+            paths.append(p)
+            seen.add(p)
+    stem = os.path.splitext(name)[0]
+    prefix = stem + "-"
+    try:
+        entries = sorted(os.listdir(directory))
+    except OSError:
+        entries = ()
+    for entry in entries:
+        lower = entry.lower()
+        if not lower.endswith(_OUTBOX_IMAGE_EXTS):
+            continue
+        if entry.startswith(prefix) or os.path.splitext(entry)[0] == stem:
+            full = os.path.join(directory, entry)
+            if os.path.isfile(full) and full not in seen:
+                paths.append(full)
+                seen.add(full)
+    return paths
+
+
 def _outbox_image_paths(directory, name, item):
     paths = []
     seen = set()
@@ -900,7 +928,7 @@ def _outbox_archive(directory, subdirectory, path, item):
         _outbox_move(directory, subdirectory, path)
     except OSError:
         nonebot.logger.warning(f"x outbox could not archive item: {os.path.basename(path)}")
-    for image in _outbox_image_paths(directory, os.path.basename(path), item):
+    for image in _outbox_related_images(directory, os.path.basename(path), item):
         try:
             _outbox_move(directory, subdirectory, image)
         except OSError:
@@ -922,14 +950,26 @@ async def send_outbox_once(bot, directory):
             continue
         if os.path.exists(os.path.join(directory, "sent", name)):
             # A restart between sending and archiving must not resend the item.
+            dup_item = None
+            try:
+                with open(path, encoding="utf-8") as handle:
+                    dup_item = json.load(handle)
+            except (OSError, ValueError):
+                dup_item = None
             try:
                 os.unlink(path)
-                image = os.path.join(directory, os.path.splitext(name)[0] + ".jpg")
-                if os.path.isfile(image):
-                    os.unlink(image)
             except OSError:
                 pass
+            for image in _outbox_related_images(directory, name, dup_item):
+                try:
+                    os.unlink(image)
+                except OSError:
+                    pass
             _outbox_clear_attempts(directory, name)
+            continue
+        attempts_so_far, sent_groups, next_retry_at = _outbox_attempt_state(directory, name)
+        now = time.time()
+        if next_retry_at > now:
             continue
         try:
             with open(path, encoding="utf-8") as handle:
@@ -962,10 +1002,7 @@ async def send_outbox_once(bot, directory):
             message += MessageSegment.text("\n" + body_text)
         else:
             message = Message(MessageSegment.text(body_text))
-        attempts_so_far, sent_groups, next_retry_at = _outbox_attempt_state(directory, name)
-        now = time.time()
-        if next_retry_at > now:
-            continue
+        is_final_attempt = attempts_so_far >= OUTBOX_MAX_ATTEMPTS - 1
         had_error = False
         failed_groups = []
         for gid in target_groups:
@@ -976,6 +1013,18 @@ async def send_outbox_once(bot, directory):
                 sent_groups.add(gid)
                 _outbox_set_attempt_state(directory, name, attempts_so_far, sent_groups, next_retry_at)
             except Exception as error:
+                if is_final_attempt and image_datas:
+                    try:
+                        fallback_msg = Message(MessageSegment.text(body_text + "\n（图片发送失败，请查看原频道）"))
+                        await bot.send_group_msg(group_id=gid, message=fallback_msg)
+                        sent_groups.add(gid)
+                        _outbox_set_attempt_state(directory, name, attempts_so_far, sent_groups, next_retry_at)
+                        nonebot.logger.warning(
+                            f"x outbox fell back to text-only for {name} group={gid}: {type(error).__name__}"
+                        )
+                        continue
+                    except Exception:
+                        pass
                 had_error = True
                 failed_groups.append(gid)
                 nonebot.logger.warning(
