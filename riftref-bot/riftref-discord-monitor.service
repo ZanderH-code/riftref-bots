@@ -1,0 +1,19 @@
+[Unit]
+Description=RiftRef Discord channel monitor
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/riftref-bot
+EnvironmentFile=/home/ubuntu/riftref-bot/bot.env
+Environment=DISCORD_MONITOR_CONFIG=/home/ubuntu/riftref-bot/discord-monitor.json
+ExecStart=/home/ubuntu/riftref-bot/.venv/bin/python -m discord_monitor.main
+Restart=always
+RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

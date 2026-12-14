@@ -1,0 +1,16 @@
+{
+  "interval_seconds": 60,
+  "bot_token": "",
+  "bot_token_file": "~/.config/riftref-discord/bot.token",
+  "translate": true,
+  "channels": [
+    {
+      "channel_id": "1483954290673586207",
+      "name": "reveals",
+      "prefix": "【新卡发布】",
+      "group_ids": [123456789],
+      "alert_group_id": 123456789,
+      "only_bots": true
+    }
+  ]
+}

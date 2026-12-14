@@ -864,6 +864,25 @@ def _outbox_move(directory, subdirectory, path):
     shutil.move(path, os.path.join(target_directory, os.path.basename(path)))
 
 
+def _outbox_image_paths(directory, name, item):
+    paths = []
+    seen = set()
+    raw_list = item.get("images") if isinstance(item, dict) else None
+    if isinstance(raw_list, list):
+        for entry in raw_list:
+            if not isinstance(entry, str) or not entry.strip():
+                continue
+            candidate = entry if os.path.isabs(entry) else os.path.join(directory, entry)
+            if os.path.isfile(candidate) and candidate not in seen:
+                paths.append(candidate)
+                seen.add(candidate)
+    if not paths:
+        single = _outbox_image_path(directory, name, item)
+        if single:
+            paths.append(single)
+    return paths
+
+
 def _outbox_image_path(directory, name, item):
     candidate = item.get("image") if isinstance(item, dict) else None
     if not isinstance(candidate, str) or not candidate:
@@ -881,8 +900,7 @@ def _outbox_archive(directory, subdirectory, path, item):
         _outbox_move(directory, subdirectory, path)
     except OSError:
         nonebot.logger.warning(f"x outbox could not archive item: {os.path.basename(path)}")
-    image = _outbox_image_path(directory, os.path.basename(path), item)
-    if image:
+    for image in _outbox_image_paths(directory, os.path.basename(path), item):
         try:
             _outbox_move(directory, subdirectory, image)
         except OSError:
@@ -897,7 +915,7 @@ async def send_outbox_once(bot, directory):
         return 0
     sent = 0
     for name in names:
-        if not name.endswith(".json") or name == os.path.basename(X_OUTBOX_HEARTBEAT):
+        if not name.endswith(".json") or name == os.path.basename(X_OUTBOX_HEARTBEAT) or name.endswith("-heartbeat.json"):
             continue
         path = os.path.join(directory, name)
         if not os.path.isfile(path):
@@ -929,19 +947,21 @@ async def send_outbox_once(bot, directory):
         source_url = item.get("source_url")
         if not isinstance(source_url, str):
             source_url = ""
-        image = _outbox_image_path(directory, name, item)
-        image_data = None
-        if image:
+        image_datas = []
+        for image in _outbox_image_paths(directory, name, item):
             try:
                 with open(image, "rb") as handle:
-                    image_data = handle.read()
+                    image_datas.append(handle.read())
             except OSError:
-                image_data = None
-        if image_data:
-            message = Message(MessageSegment.image(image_data))
-            message += MessageSegment.text("\n" + text + "\n" + source_url)
+                pass
+        body_text = text + ("\n" + source_url if source_url else "")
+        if image_datas:
+            message = Message()
+            for img_bytes in image_datas:
+                message += MessageSegment.image(img_bytes)
+            message += MessageSegment.text("\n" + body_text)
         else:
-            message = Message(MessageSegment.text(text + "\n" + source_url))
+            message = Message(MessageSegment.text(body_text))
         attempts_so_far, sent_groups, next_retry_at = _outbox_attempt_state(directory, name)
         now = time.time()
         if next_retry_at > now:
