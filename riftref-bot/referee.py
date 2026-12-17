@@ -315,8 +315,15 @@ def _post_json_keepalive(url, body_bytes, headers, timeout):
         conn = None
         with _HTTP_POOL_LOCK:
             bucket = _HTTP_POOL.get(pool_key)
-            if bucket:
+            if attempt > 0:
+                stale = _HTTP_POOL.pop(pool_key, [])
+            elif bucket:
                 conn = bucket.pop()
+                stale = []
+            else:
+                stale = []
+        for old_conn in stale:
+            old_conn.close()
         if conn is None:
             conn = http.client.HTTPConnection(host, port, timeout=timeout)
         else:
