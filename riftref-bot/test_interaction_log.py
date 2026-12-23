@@ -36,6 +36,10 @@ class InteractionMessageTests(unittest.IsolatedAsyncioTestCase):
         self.scope = patch.object(bot.referee, "classify_question", return_value=True)
         self.scope.start()
         self.addCleanup(self.scope.stop)
+        # Never call the live judge.
+        bridge = patch.dict(os.environ, {"JUDGE_BRIDGE_URL": ""})
+        bridge.start()
+        self.addCleanup(bridge.stop)
 
     def event(self, text, mention=True, group=12, user=34):
         return SimpleNamespace(user_id=user, group_id=group, message_id=56, self_id=99,

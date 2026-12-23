@@ -4,10 +4,15 @@ import unittest
 import urllib.error
 from unittest.mock import patch
 
-from referee import Referee, SearchUnavailable
+from referee import ANSWER_CALL_TIMEOUT, ModelFailure, Referee, SearchUnavailable
 
 
 class ModelPromptTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # Tests clear the environment, which also holds RIFTREF_DATA_DIR.
+        cls.bot = Referee()
+
     def test_prompt_checks_movement_state_and_action_timing(self):
         from referee import RULES_SYSTEM_PROMPT
         for phrase in ("移动前后", "战场控制权", "开环或闭环", "结算链与优先权",
@@ -30,7 +35,7 @@ class ModelPromptTest(unittest.TestCase):
                 return json.dumps({"choices": [{"message": {"content": next(replies)}}]}).encode()
         with patch.dict(os.environ, {"LLM_BASE_URL": "http://127.0.0.1:3425/v1", "LLM_MODEL": "test"}, clear=True), \
              patch("urllib.request.urlopen", side_effect=lambda *a, **kw: Response()) as model:
-            answer = Referee().ask("规则问题", results=[])
+            answer = self.bot.ask("规则问题", results=[])
         self.assertIn("复核后的回答", answer)
         self.assertNotIn("复核未完成", answer)
         self.assertEqual(3, model.call_count)
@@ -44,7 +49,7 @@ class ModelPromptTest(unittest.TestCase):
                 return json.dumps({"choices": [{"message": {"content": next(replies)}}]}).encode()
         with patch.dict(os.environ, {"LLM_BASE_URL": "http://127.0.0.1:3425/v1", "LLM_MODEL": "test"}, clear=True), \
              patch("urllib.request.urlopen", side_effect=lambda *a, **kw: Response()) as model:
-            answer = Referee().ask("规则问题", results=[])
+            answer = self.bot.ask("规则问题", results=[])
         self.assertIn("复核未完成", answer)
         self.assertIn("草稿", answer)
         self.assertEqual(3, model.call_count)
@@ -60,7 +65,7 @@ class ModelPromptTest(unittest.TestCase):
         with patch.dict(os.environ, {"RIFTREF_SEARCH_API": "http://127.0.0.1:8091"}), \
              patch("urllib.request.urlopen", side_effect=error), \
              self.assertRaises(ValueError):
-            Referee().search_knowledge(kind="card_search_page", domains="Might", card_type="Unit")
+            self.bot.search_knowledge(kind="card_search_page", domains="Might", card_type="Unit")
 
     def test_scope_prompt_excludes_deck_recommendations_but_allows_legality(self):
         from referee import RULES_SYSTEM_PROMPT
@@ -69,13 +74,13 @@ class ModelPromptTest(unittest.TestCase):
         with patch.dict(os.environ, {"LLM_BASE_URL": "http://127.0.0.1:3425/v1",
                                     "LLM_MODEL": "test"}, clear=True), \
              patch("urllib.request.urlopen", side_effect=OSError()) as request:
-            Referee().classify_question("给我套无敌锐雯构筑")
+            self.bot.classify_question("给我套无敌锐雯构筑")
         prompt = json.loads(request.call_args.args[0].data)["messages"][0]["content"]
         self.assertIn("构筑推荐", prompt)
         self.assertIn("组卡合法性", prompt)
 
     def test_scope_classifier_distinguishes_allowed_denied_and_unavailable(self):
-        bot = Referee()
+        bot = self.bot
         class Response:
             def __init__(self, content):
                 self.content = content
@@ -87,13 +92,17 @@ class ModelPromptTest(unittest.TestCase):
                 return json.dumps({"choices": [{"message": {"content": self.content}}]}).encode()
         with patch.dict(os.environ, {"LLM_BASE_URL": "http://127.0.0.1:3425/v1",
                                     "LLM_MODEL": "test"}, clear=True):
-            for content, expected in (("ALLOW", True), ("DENY", False), ("anything else", None)):
+            for content, expected in (("ALLOW", True), ("DENY", False)):
                 with self.subTest(content=content), \
                      patch("urllib.request.urlopen", return_value=Response(content)):
                     self.assertIs(expected, bot.classify_question("待检查的问题"))
+            with patch("urllib.request.urlopen", return_value=Response("anything else")):
+                failure = bot.classify_question("待检查的问题")
+            self.assertIsInstance(failure, ModelFailure)
+            self.assertEqual("bad_response", failure.kind)
 
     def test_failed_initial_retrieval_stops_before_model(self):
-        bot = Referee()
+        bot = self.bot
         with patch.dict(os.environ, {"LLM_BASE_URL": "http://127.0.0.1:3425/v1",
                                     "LLM_MODEL": "test", "RIFTREF_SEARCH_API": "http://127.0.0.1:8091"},
                         clear=True), \
@@ -104,7 +113,7 @@ class ModelPromptTest(unittest.TestCase):
         self.assertEqual(1, request.call_count)
 
     def test_failed_model_tool_search_stops_instead_of_answering_from_partial_evidence(self):
-        bot = Referee()
+        bot = self.bot
         tool_call = {"id": "1", "type": "function", "function": {
             "name": "search_riftref", "arguments": '{"kind":"rule","query":"打出"}'}}
 
@@ -127,7 +136,7 @@ class ModelPromptTest(unittest.TestCase):
         self.assertEqual(1, model.call_count)
 
     def test_empty_search_results_remain_distinct_from_service_failure(self):
-        bot = Referee()
+        bot = self.bot
         class Response:
             def __enter__(self):
                 return self
@@ -140,7 +149,7 @@ class ModelPromptTest(unittest.TestCase):
             self.assertEqual([], bot.search_knowledge(kind="rule", query="不存在"))
 
     def test_invalid_search_response_is_a_service_failure(self):
-        bot = Referee()
+        bot = self.bot
         class Response:
             def __enter__(self):
                 return self
@@ -154,7 +163,7 @@ class ModelPromptTest(unittest.TestCase):
             bot.search_knowledge(kind="rule", query="打出")
 
     def test_card_disambiguation_requires_valid_choice_and_question_clue(self):
-        bot = Referee()
+        bot = self.bot
         candidates = [card for card in bot.cards if card["name"] in ("嚼火者手雷", "曼舞手雷")][:2]
         question = "打出 手雷 时，这张单位能造成伤害吗？"
 
@@ -197,14 +206,14 @@ class ModelPromptTest(unittest.TestCase):
         with patch.dict(os.environ, {"LLM_BASE_URL": "http://127.0.0.1:3425/v1",
                                     "LLM_MODEL": "test"}, clear=True), \
              patch("urllib.request.urlopen", return_value=Response()):
-            answer = Referee().ask("规则问题", results=items)
+            answer = self.bot.ask("规则问题", results=items)
         self.assertIn("结论\n1. 护驾！是法术。\n2. 保留 2 * 3 的计算。", answer)
         self.assertNotIn("**", answer)
         self.assertNotIn("##", answer)
         self.assertIn("https://riftref.org/rule", answer)
 
     def test_selected_card_errata_uses_card_detail_link(self):
-        bot = Referee()
+        bot = self.bot
         items = [
             {"kind": "Errata", "title": "护驾！", "parentTitle": "勘误",
              "text": "修订文本", "href": "/zh/errata/example"},
@@ -254,7 +263,7 @@ class ModelPromptTest(unittest.TestCase):
         with patch.dict(os.environ, {"LLM_BASE_URL": "http://127.0.0.1:3425/v1",
                                     "LLM_MODEL": "test"}, clear=True), \
              patch("urllib.request.urlopen", fake_open):
-            answer = Referee().ask("规则问题", results=[])
+            answer = self.bot.ask("规则问题", results=[])
         self.assertIn("初步裁定", answer)
         self.assertIn("复核未完成", answer)
         self.assertNotIn("服务暂时不可用", answer)
@@ -273,12 +282,12 @@ class ModelPromptTest(unittest.TestCase):
             "LLM_API_KEY": "example-key-do-not-log",
         }, clear=True), patch("urllib.request.urlopen", fail_request), \
                 self.assertLogs("referee", level="WARNING") as logs:
-            answer = Referee().ask("规则问题", results=[])
+            answer = self.bot.ask("规则问题", results=[])
 
-        self.assertEqual(timeouts, [90])
+        self.assertEqual(timeouts, [ANSWER_CALL_TIMEOUT])
         self.assertIn("503", "\n".join(logs.output))
         self.assertNotIn("example-key-do-not-log", "\n".join(logs.output))
-        self.assertIn("服务暂时不可用", answer)
+        self.assertIn("大模型服务暂时故障", answer)
 
     def test_model_review_checks_draft_before_delivery(self):
         requests = []
@@ -301,14 +310,14 @@ class ModelPromptTest(unittest.TestCase):
         with patch.dict(os.environ, {"LLM_BASE_URL": "http://127.0.0.1:3425/v1",
                                     "LLM_MODEL": "test"}, clear=True), \
              patch("urllib.request.urlopen", fake_open):
-            answer = Referee().ask("结算问题", results=[])
+            answer = self.bot.ask("结算问题", results=[])
         self.assertIn("修订结论", answer)
         self.assertIn("初稿", str(requests[-1]["messages"]))
         self.assertIn("合法", str(requests[-1]["messages"][-1]))
         self.assertNotIn("tools", requests[-1])
 
     def test_sources_follow_model_evidence_selection_and_are_limited(self):
-        bot = Referee()
+        bot = self.bot
         items = [{"kind": "Rule", "title": f"规则 {i}", "text": f"内容 {i}",
                   "href": f"/rule-{i}"} for i in range(1, 6)]
 
@@ -338,7 +347,7 @@ class ModelPromptTest(unittest.TestCase):
         self.assertEqual(5, answer.count("https://riftref.org/"))
 
     def test_card_discovery_search_page_is_kept_in_sources(self):
-        bot = Referee()
+        bot = self.bot
         items = [{"kind": "CardSearch", "title": "卡牌筛选结果", "text": "候选",
                   "href": "/zh/cards/?q=test"}]
         items.append({"kind": "CardSearch", "title": "另一个卡牌筛选结果", "text": "候选",
@@ -382,7 +391,7 @@ class ModelPromptTest(unittest.TestCase):
         with patch.dict(os.environ, {"LLM_BASE_URL": "http://127.0.0.1:3425/v1",
                                     "LLM_MODEL": "test"}, clear=True), \
              patch("urllib.request.urlopen", return_value=Response()):
-            answer = Referee().ask("找卡并解释规则", results=items)
+            answer = self.bot.ask("找卡并解释规则", results=items)
         self.assertIn("/zh/cards/?q=test", answer)
         self.assertEqual(1, answer.count("https://riftref.org/"))
         self.assertNotIn("/zh/cards/?card=a", answer)
@@ -402,7 +411,7 @@ class ModelPromptTest(unittest.TestCase):
         with patch.dict(os.environ, {"LLM_BASE_URL": "http://127.0.0.1:3425/v1",
                                     "LLM_MODEL": "test"}, clear=True), \
              patch("urllib.request.urlopen", return_value=Response()):
-            answer = Referee().ask("规则问题", results=items)
+            answer = self.bot.ask("规则问题", results=items)
         self.assertEqual(5, answer.count("https://riftref.org/"))
         self.assertIn("/rule-1", answer)
         self.assertIn("/rule-2", answer)
@@ -410,20 +419,20 @@ class ModelPromptTest(unittest.TestCase):
         self.assertNotIn("/rule-6", answer)
 
     def test_natural_rule_question_uses_model(self):
-        bot = Referee()
+        bot = self.bot
         with patch.object(bot, "ask", return_value="模型回答") as ask:
             self.assertEqual("模型回答", bot.answer("规则书里的103.2是什么"))
             ask.assert_called_once_with("规则书里的103.2是什么")
 
     def test_rule_number_ranks_exact_match(self):
-        bot = Referee()
+        bot = self.bot
         results = bot.search("Rule", "103.2")
         self.assertEqual("103.2", results[0]["code"])
         self.assertTrue(any(item["code"] == "103.2" and "核心规则" in item["parentTitle"]
                             for item in results))
 
     def test_model_gets_rules_specific_instructions_and_real_evidence(self):
-        bot = Referee()
+        bot = self.bot
         captured = {}
 
         class Response:
@@ -453,7 +462,7 @@ class ModelPromptTest(unittest.TestCase):
         self.assertLess(len(result), 1000)
 
     def test_model_receives_current_full_core_rulebook(self):
-        bot = Referee()
+        bot = self.bot
         captured = {}
 
         class Response:
@@ -481,7 +490,7 @@ class ModelPromptTest(unittest.TestCase):
         self.assertGreater(len(reference), 100000)
 
     def test_model_can_iteratively_search_card_errata_and_core_rules(self):
-        bot = Referee()
+        bot = self.bot
         card_call = {"id": "1", "type": "function", "function": {
             "name": "search_riftref",
             "arguments": json.dumps({"kind": "card", "card_name": "RAD-060/167"}),
@@ -562,12 +571,12 @@ class ModelPromptTest(unittest.TestCase):
                     return b'{"choices":[{"message":{"content":"\xe4\xbe\x9d\xe6\x8d\xae\xe4\xb8\x8d\xe8\xb6\xb3"}}]}'
 
             with patch("urllib.request.urlopen", return_value=Response()) as model:
-                answer = Referee().ask("zzzzzzzzzzzz9999999", results=[])
+                answer = self.bot.ask("zzzzzzzzzzzz9999999", results=[])
             self.assertIn("依据不足", answer)
             self.assertTrue(json.loads(model.call_args_list[0].args[0].data)["tools"])
 
     def test_model_finishes_after_search_round_limit(self):
-        bot = Referee()
+        bot = self.bot
         tool_call = {"id": "1", "type": "function", "function": {
             "name": "search_riftref", "arguments": '{"kind":"rule","query":"打出"}',
         }}

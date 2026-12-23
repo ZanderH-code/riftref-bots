@@ -33,7 +33,6 @@ class SearchApiHttpTest(unittest.TestCase):
         cls.process = subprocess.Popen(
             [sys.executable, "-m", "uvicorn", "search_api:app", "--host", "127.0.0.1",
              "--port", str(cls.port)],
-            env={**os.environ, "RIFTREF_DATA_DIR": os.path.join(os.path.dirname(__file__), "data")},
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
         cls.base = f"http://127.0.0.1:{cls.port}"
@@ -138,7 +137,7 @@ class SearchApiHttpTest(unittest.TestCase):
         results = self.get("/v1/search?" + urllib.parse.urlencode({
             "q": "Radiance Rules Patch Notes", "kind": "site_index",
         }))["results"]
-        self.assertTrue(any(item["kind"] == "Article" for item in results))
+        self.assertIn("Radiance Patch Notes", results[0]["title"])
 
     def test_link_question_supplies_site_index_as_model_evidence(self):
         from referee import Referee

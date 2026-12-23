@@ -38,8 +38,8 @@ class EffectsTest(unittest.TestCase):
     def test_unavailable_current_text_is_explicit(self):
         with patch("urllib.request.urlopen", side_effect=OSError("offline")):
             text, _ = self.bot.render_card(self.card, "中文")
-        self.assertIn("无法核实最新勘误", text)
         self.assertIn("卡库文本", text)
+        self.assertIn("此卡关联勘误，无法确认完整修订文本", text)
 
     def test_empty_erratum_does_not_claim_current_effect(self):
         with patch("urllib.request.urlopen", side_effect=lambda *args, **kwargs: io.BytesIO(json.dumps({

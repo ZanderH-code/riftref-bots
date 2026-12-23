@@ -1,4 +1,5 @@
 import asyncio
+import os
 import threading
 import unittest
 from types import SimpleNamespace
@@ -19,6 +20,12 @@ class MessageTest(unittest.IsolatedAsyncioTestCase):
         self.effects.start()
         self.scope = patch.object(bot.referee, "classify_question", return_value=True)
         self.scope.start()
+        # Never call the live judge, write to the bot's own interaction log or download card images.
+        for quiet in (patch.dict(os.environ, {"JUDGE_BRIDGE_URL": ""}),
+                      patch.object(bot, "interaction_log", SimpleNamespace(emit=lambda record: None)),
+                      patch.object(bot, "build_mosaic", AsyncMock(return_value="base64://mosaic"))):
+            quiet.start()
+            self.addCleanup(quiet.stop)
         self.addCleanup(self.patch.stop)
         self.addCleanup(self.effects.stop)
         self.addCleanup(self.scope.stop)
@@ -112,8 +119,8 @@ class MessageTest(unittest.IsolatedAsyncioTestCase):
         await self.message("查卡 英文 伊泽瑞尔", mention=True)
         listing = str(self.send.call_args.args[0])
         self.assertIn("1.", listing)
-        self.assertIn("回复编号", listing)
-        self.assertNotIn("[CQ:image", listing)
+        self.assertIn("选一个编号", listing)
+        self.assertIn("base64://mosaic", listing)
         self.send.reset_mock()
         await self.message("1", user=2)
         await self.message("1", group=20)
@@ -147,7 +154,8 @@ class MessageTest(unittest.IsolatedAsyncioTestCase):
         with patch("bot.time", SimpleNamespace(monotonic=lambda: 10)):
             await self.message("查卡 伊泽瑞尔", mention=True)
         self.send.reset_mock()
-        with patch("bot.time", SimpleNamespace(monotonic=lambda: 131)):
+        expired = 11 + bot.card_listing.LISTING_TTL_SECONDS
+        with patch("bot.time", SimpleNamespace(monotonic=lambda: expired)):
             await self.message("1")
         self.send.assert_not_called()
         self.assertEqual(bot.pending, {})
@@ -188,7 +196,7 @@ class MessageTest(unittest.IsolatedAsyncioTestCase):
         with patch.object(bot.referee, "ask") as ask:
             await self.message("  ", mention=True)
             reply = str(self.send.call_args.args[0])
-            self.assertIn("我是", reply)
+            self.assertIn("RiftRef 裁判机器人使用说明", reply)
             self.assertIn("搜索", reply)
             self.assertIn("查卡", reply)
             ask.assert_not_called()
@@ -322,6 +330,17 @@ class MessageTest(unittest.IsolatedAsyncioTestCase):
         answer.assert_not_called()
         self.assertIn("已过期", str(self.send.call_args.args[0]))
         self.assertEqual(bot.pending, {})
+
+    async def test_quoting_an_expired_listing_or_rule_choice_does_not_ask_the_judge(self):
+        for command in ("查卡 伊泽瑞尔", "搜索 打出"):
+            with self.subTest(command=command), patch.object(bot.referee, "answer") as answer:
+                await self.message(command, mention=True)
+                prompt = "".join(segment.data["text"] for segment in Message(self.send.call_args.args[0])
+                                 if segment.type == "text")
+                bot.pending.clear()
+                await self.quote_prompt("1", prompt)
+                answer.assert_not_called()
+                self.assertIn("已过期", str(self.send.call_args.args[0]))
 
     async def test_model_resolves_ambiguous_card_using_context(self):
         question = "从废牌堆打出 手雷，这张单位能造成伤害吗？"

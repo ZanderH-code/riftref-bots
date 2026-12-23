@@ -102,7 +102,7 @@ def quotes_choice_prompt(event):
     if not reply or not getattr(reply, "message", None):
         return False
     return (str(reply.sender.user_id) == str(event.self_id)
-            and "两分钟内有效" in reply.message.extract_plain_text())
+            and re.search(r"分钟内(?:有效|回复编号)", reply.message.extract_plain_text()) is not None)
 
 
 def message_parts(message):

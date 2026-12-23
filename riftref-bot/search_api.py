@@ -285,10 +285,13 @@ def rank_site_index(query):
     language = "en" if re.search(r"英文|英语|english", query) else (
         "zh-CN" if re.search(r"中文|汉语|chinese", query) else None)
     terms = re.findall(r"[a-z0-9.-]+|[\u4e00-\u9fff]{2,}", query)
+    rulebook = False
     if "核心规则" in query or "core rules" in query:
         terms += ["core", "rules", "核心规则"]
+        rulebook = True
     if "赛事规则" in query or "tournament rules" in query:
         terms += ["tournament", "rules", "赛事规则"]
+        rulebook = True
     ranked = []
     for item in SITE_INDEX:
         if language and item.get("language") != language:
@@ -298,7 +301,9 @@ def rank_site_index(query):
         score = sum(5 if term in title else 1 if term in text else 0 for term in terms)
         if score:
             ranked.append((score, item))
-    ranked.sort(key=lambda pair: (-pair[0], bool(pair[1].get("passage")), pair[1].get("href", "")))
+    # Patch notes share the rulebook's title words; the rulebook itself goes first.
+    ranked.sort(key=lambda pair: (-pair[0], bool(pair[1].get("passage")),
+                                  rulebook and pair[1].get("kind") != "Rule", pair[1].get("href", "")))
     return [item for _, item in ranked]
 
 

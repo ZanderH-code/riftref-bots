@@ -24,8 +24,11 @@ python -m venv .venv
 pip install -r requirements.txt
 Copy-Item bot.env.example .env
 python referee.py "苍穹腾蛟打出后的结算流程"
+$env:RIFTREF_DATA_DIR = "<同步后的数据目录>"
 python -m unittest -v
 ```
+
+仓库不含卡牌与规则数据，测试需要用 `RIFTREF_DATA_DIR` 指向一份完整数据。`test_onebot*.py` 是连接运行中机器人的手动检查脚本，不含单元测试。
 
 NoneBot 的本地 OneBot 地址为 `ws://127.0.0.1:8080/onebot/v11/ws`。`test_search_api.py` 会启动真实本机 HTTP 服务并验证接口。
 
