@@ -477,7 +477,7 @@ def build_homophone_index(cards):
 
 
 def homophone_candidates(text, index, embedded=False, lengths=None):
-    """Return one-character homophone substitutions, always requiring confirmation."""
+    """Return one-character homophone substitutions as unconfirmed candidates."""
     matches = []
     lengths = (lengths or range(min(len(text), 20), 2, -1)) if embedded else (len(text),)
     for length in lengths:

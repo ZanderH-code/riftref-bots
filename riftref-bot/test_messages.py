@@ -193,26 +193,24 @@ class MessageTest(unittest.IsolatedAsyncioTestCase):
             self.assertIn("查卡", reply)
             ask.assert_not_called()
 
-    async def test_homophone_lookup_requires_confirmation_even_for_one_candidate(self):
+    async def test_homophone_lookup_with_one_candidate_shows_the_card(self):
         await self.message("查卡 灼焰飞隆", mention=True)
-        self.assertIn("灼焰飞龙", str(self.send.call_args.args[0]))
-        self.assertIn("确认", str(self.send.call_args.args[0]))
-        choice = bot.pending[(10, 1)][3]
-        number = next(i for i, card in enumerate(choice, 1) if card["name"] == "灼焰飞龙")
-        self.send.reset_mock()
-        await self.message(str(number))
-        self.assertIn("灼焰飞龙", str(self.send.call_args.args[0]))
+        reply = str(self.send.call_args.args[0])
+        self.assertIn("没有找到“灼焰飞隆”", reply)
+        self.assertIn("【灼焰飞龙", reply)
         self.assertNotIn((10, 1), bot.pending)
 
-    async def test_homophone_question_confirms_before_continuing(self):
-        for question in ("灼焰飞隆打出时能进攻吗？", "《灼焰飞隆》能进攻吗？"):
+    async def test_homophone_question_with_one_candidate_answers_directly(self):
+        for question in ("灼焰飞隆打出时能进攻吗？", "《灼焰飞隆》能进攻吗？", "灼焰飞隆打出后，灼焰飞隆能进攻吗？",
+                         "微光勇者打出时摧毁场上的炸弹哪个效果先？为什么和牺牲不一样"):
             with self.subTest(question=question), patch.object(bot.referee, "answer", return_value="裁定") as answer:
+                self.send.reset_mock()
                 await self.message(question, mention=True)
-                answer.assert_not_called()
-                choices = bot.pending[(10, 1)][3]
-                number = next(i for i, card in enumerate(choices, 1) if card["name"] == "灼焰飞龙")
-                await self.message(str(number))
-                answer.assert_called_once_with(question.replace("灼焰飞隆", "灼焰飞龙"))
+                answer.assert_called_once_with(
+                    question.replace("灼焰飞隆", "灼焰飞龙").replace("微光勇者", "微光泳者"))
+                notes = [str(call.args[0]) for call in self.send.call_args_list if "理解为" in str(call.args[0])]
+                self.assertEqual(len(notes), 1)
+                self.assertNotIn((10, 1), bot.pending)
 
     async def test_single_character_card_asks_for_selection(self):
         for question in ("彗的效果如何结算？", "《彗》如何结算？"):
@@ -277,6 +275,53 @@ class MessageTest(unittest.IsolatedAsyncioTestCase):
             answer.assert_called_once_with(question.replace("手雷", "嚼火者手雷"))
             self.assertIn("裁定", str(self.send.call_args_list[-1].args[0]))
             self.assertNotIn((10, 1), bot.pending)
+
+    async def quote_prompt(self, text, prompt):
+        event = GroupMessageEvent(
+            time=1, self_id=99, post_type="message", message_type="group", sub_type="normal",
+            message_id=42, user_id=1, group_id=10, font=0, sender={"user_id": 1},
+            message=Message([MessageSegment.reply(10), MessageSegment.at("99"),
+                             MessageSegment.text(" " + text)]),
+            raw_message="reply",
+        )
+        adapter = SimpleNamespace(get_msg=AsyncMock(return_value={
+            "time": 1, "message_type": "group", "message_id": 10, "real_id": 10,
+            "sender": {"user_id": 99}, "message": [{"type": "text", "data": {"text": prompt}}],
+        }))
+        await _check_reply(adapter, event)
+        _check_at_me(adapter, event)
+        await bot.handle(event)
+
+    async def test_choice_quoting_the_prompt_continues_original_question(self):
+        question = "微光勇者打出时摧毁场上的炸弹哪个效果先？"
+        swimmer = next(c for c in bot.referee.cards if c["name"] == "微光泳者")
+        other = next(c for c in bot.referee.cards if c["name"] == "灼焰飞龙")
+        find = bot.referee.homophone_card_candidates
+
+        def two_candidates(text, embedded=False):
+            found = find(text, embedded)
+            return (found[0], [swimmer, other]) if found else None
+
+        for reply in ("1", "1.", "1.微光泳者", "微光泳者"):
+            with self.subTest(reply=reply), \
+                 patch.object(bot.referee, "homophone_card_candidates", side_effect=two_candidates), \
+                 patch.object(bot.referee, "answer", return_value="裁定") as answer:
+                bot.pending.clear()
+                await self.message(question, mention=True)
+                prompt = str(self.send.call_args.args[0])
+                self.assertIn("同音错字", prompt)
+                answer.assert_not_called()
+                await self.quote_prompt(reply, prompt)
+                answer.assert_called_once_with(question.replace("微光勇者", "微光泳者"))
+                self.assertNotIn((10, 1), bot.pending)
+
+    async def test_choice_quoting_an_expired_prompt_does_not_ask_again(self):
+        prompt = "“微光勇者”可能是同音错字，请确认卡牌：\n1. 微光泳者\n回复编号或完整卡名继续回答（两分钟内有效）。"
+        with patch.object(bot.referee, "answer") as answer:
+            await self.quote_prompt("1", prompt)
+        answer.assert_not_called()
+        self.assertIn("已过期", str(self.send.call_args.args[0]))
+        self.assertEqual(bot.pending, {})
 
     async def test_model_resolves_ambiguous_card_using_context(self):
         question = "从废牌堆打出 手雷，这张单位能造成伤害吗？"

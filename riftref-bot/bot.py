@@ -77,6 +77,31 @@ def set_pending(key, value):
     pending[key] = value
 
 
+def choice_number(text, options):
+    """Return the option number meant by "1", "1." or "1.卡名", else None."""
+    match = re.fullmatch(r"([0-9]+)\s*[.．。、)）:：]?\s*(.*)", text, re.S)
+    if not match:
+        return None
+    number, label = int(match.group(1)), match.group(2).strip().casefold()
+    if not label:
+        return number
+    if not 1 <= number <= len(options):
+        return None
+    card = options[number - 1]
+    name, english, code = (str(card.get(k) or "") for k in ("name", "englishName", "publicCode"))
+    labels = {name, english, code, f"{name} / {english}", f"{name} / {english} [{code}]"}
+    return number if label in {value.casefold() for value in labels} else None
+
+
+def quotes_choice_prompt(event):
+    """Whether the message quotes one of this bot's own confirmation prompts."""
+    reply = getattr(event, "reply", None)
+    if not reply or not getattr(reply, "message", None):
+        return False
+    return (str(reply.sender.user_id) == str(event.self_id)
+            and "两分钟内有效" in reply.message.extract_plain_text())
+
+
 def message_parts(message):
     if isinstance(message, str):
         return message, []
@@ -139,6 +164,23 @@ async def run_model_work(function, *args):
 
     task.add_done_callback(finished)
     return await asyncio.wait_for(asyncio.shield(task), timeout=max(0, deadline - loop.time()))
+
+
+def only_choice(candidates):
+    """Return the card when every candidate is a printing of the same card."""
+    unique = {(card["name"].casefold(), str(card.get("englishName") or "").casefold()) for card in candidates}
+    return candidates[0] if len(unique) == 1 else None
+
+
+def replace_card_name(text, name, card):
+    replacement = (card.get("englishName") or card["name"]) if name.isascii() else card["name"]
+    # Replacing every mention is only safe when the new name does not contain the old one.
+    return text.replace(name, replacement, 1 if name in replacement else -1)
+
+
+async def accept_only_choice(text, name, card):
+    await send_logged(f"已将“{name}”理解为「{card['name']} / {card.get('englishName', '')}」；如果不是这张，请用完整卡名重新提问。")
+    return replace_card_name(text, name, card)
 
 
 async def resolve_candidates(text, name, candidates):
@@ -246,8 +288,9 @@ async def handle_message(event: MessageEvent):
                                  str(card.get("englishName", "")).casefold(),
                                  str(card.get("publicCode", "")).casefold(),
                              } and text), None)
-    if choice and (re.fullmatch(r"[0-9]+", text) or named_choice is not None):
-        number = int(text) if named_choice is None else named_choice
+    number = named_choice if named_choice is not None else (choice_number(text, choice[3]) if choice else None)
+    resumed = number is not None
+    if resumed:
         _, choice_type, payload, options = choice
         begin_interaction(event, raw_text, "choice")
         selection = {"choice_type": choice_type, "number": number,
@@ -283,7 +326,7 @@ async def handle_message(event: MessageEvent):
             start = single[2]
             text = question[:start] + replacement + question[start + len(name):]
         else:
-            text = question.replace(name, replacement, 1)
+            text = replace_card_name(question, name, options[number - 1])
     else:
         page_match = re.fullmatch(r"(?:翻页\s*([0-9]{1,3})?|下一页)", text)
         if page_match:
@@ -312,6 +355,11 @@ async def handle_message(event: MessageEvent):
             await send_listing(key, language, options, page)
             return
         if not event.is_tome():
+            return
+        if re.match(r"[0-9]+(?:\s*[.．。、)）:：]|$)", text) and quotes_choice_prompt(event):
+            begin_interaction(event, raw_text, "choice")
+            set_interaction(result="expired_choice")
+            await send_logged("这个选择已过期，或不是由你发起的，请重新发送原来的问题。")
             return
         if getattr(event, "group_id", None) is not None and getattr(event, "reply", None):
             reply_sender = event.reply.sender.user_id
@@ -372,7 +420,8 @@ async def handle_message(event: MessageEvent):
     if not text:
         text = "帮助"
     reply = getattr(event, "reply", None)
-    if reply and getattr(reply, "message", None):
+    # A resumed choice already carries the original question; the quote is our own prompt.
+    if not resumed and reply and getattr(reply, "message", None):
         reply_msg = reply.message
         quoted = reply_msg.extract_plain_text() if hasattr(reply_msg, "extract_plain_text") else str(reply_msg)
         quoted = quoted.strip()
@@ -389,7 +438,10 @@ async def handle_message(event: MessageEvent):
         suggestion = await asyncio.to_thread(referee.homophone_card_candidates, card_query) if card_query and not cards else None
         note = ""
         candidates = []
-        if suggestion:
+        guessed = only_choice(suggestion[1]) if suggestion else None
+        if guessed:
+            cards = [guessed]
+        elif suggestion:
             candidates = list(suggestion[1])
             note = "没有找到匹配卡牌，可能是同音错字，请确认："
             set_interaction(result="needs_confirmation")
@@ -409,6 +461,9 @@ async def handle_message(event: MessageEvent):
         clear_choice(key)
         if len(cards) == 1:
             responses = [await asyncio.to_thread(referee.render_card, cards[0], language)]
+            if guessed:
+                responses = [(f"没有找到“{card_query}”，已按同音卡名查询：\n{description}", images)
+                             for description, images in responses]
         else:
             responses = await asyncio.to_thread(referee.card_responses, query)
         for description, images in responses:
@@ -435,7 +490,8 @@ async def handle_message(event: MessageEvent):
         set_interaction(processing_type="question" if is_question else ("help" if text in ("帮助", "怎么用") else "lookup"))
     if is_question:
         await send_logged("收到，正在确认问题范围并查阅资料，请稍等。")
-        in_scope = await run_model_work(referee.classify_question, text, True)
+        # The original question already passed the scope check before the choice was offered.
+        in_scope = True if resumed else await run_model_work(referee.classify_question, text, True)
         if isinstance(in_scope, ModelFailure):
             if os.environ.get("JUDGE_BRIDGE_URL", "http://127.0.0.1:8092/v1/judge").strip():
                 nonebot.logger.warning("local classify failed; proceeding to shared judge bridge")
@@ -488,6 +544,9 @@ async def handle_message(event: MessageEvent):
             ):
                 continue
             homophone = referee.homophone_card_candidates(name)
+            if homophone and (card := only_choice(homophone[1])):
+                text = await accept_only_choice(text, name, card)
+                continue
             if homophone:
                 candidates = homophone[1][:20]
                 set_pending(key, (time.monotonic() + 120, "question_card", (text, name), candidates))
@@ -533,6 +592,11 @@ async def handle_message(event: MessageEvent):
                 await send_logged(f"没有找到卡牌“{name}”，请核对卡名或提供卡牌编号后重新提问。")
             return
         homophone = referee.homophone_card_candidates(text, embedded=True)
+        accepted = set()
+        while homophone and homophone[0] not in accepted and (card := only_choice(homophone[1])):
+            accepted.add(homophone[0])
+            text = await accept_only_choice(text, homophone[0], card)
+            homophone = referee.homophone_card_candidates(text, embedded=True)
         if homophone:
             name, candidates = homophone
             candidates = candidates[:20]
@@ -551,7 +615,9 @@ async def handle_message(event: MessageEvent):
             resolved_names.add(name)
             if len(name) == 1:
                 break
-            resolved = await resolve_candidates(text, name, candidates)
+            card = only_choice(candidates)
+            resolved = (await accept_only_choice(text, name, card) if card
+                        else await resolve_candidates(text, name, candidates))
             if resolved is None:
                 break
             text = resolved
