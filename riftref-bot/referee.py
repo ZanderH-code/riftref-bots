@@ -1351,7 +1351,7 @@ class Referee:
                 "• 直接提问（或 问 问题描述）—— AI 规则裁定\n"
                 "• 赛程 —— 查看国内外赛事日程\n"
                 "• bug 问题描述 —— 反馈问题，自动保存上下文便于修复\n\n"
-                "另已开启官方 X 账号（@playriftbound / @riftboundop / @davetron）动态自动翻译推送。\n"
+                "另已开启官方 X 账号（@playriftbound / @riftboundop / @davetron）及资讯账号 @RiftboundReport 动态自动翻译推送。\n"
                 "AI 裁定仅供参考，请以所附官方规则来源为准。\n"
                 "Hosted by Limbo"
             )
