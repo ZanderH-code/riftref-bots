@@ -362,6 +362,25 @@ def _card_item(card):
             'text':_card_text(card),'href':href,'source_url':SITE+href,
             'image_url':card.get('imageUrl'),'localizedBaseName':card.get('localizedBaseName'),
             'englishName':card.get('englishName','')}
+_RULEBOOKS=((re.compile(r'核心规则|core rules?',re.I),re.compile(r'核心规则|core rules',re.I)),
+            (re.compile(r'赛事规则|比赛规则|tournament rules?',re.I),re.compile(r'赛事规则|tournament rules',re.I)))
+_WANTS_DOCUMENT_RE=re.compile(r'地址|链接|网址|网页|网站|页面|原文|全文|文档|下载|在哪|哪里|英文|英语|english|link|url|website|where',re.I)
+
+
+def _requested_rulebooks(query,lang,index):
+    """Pages of the rulebooks a query asks for as documents.
+
+    English pages share no words with a Chinese query, so term matching alone
+    cannot find them. Rules questions that merely mention a rulebook return [].
+    """
+    if not _WANTS_DOCUMENT_RE.search(query): return []
+    titles=[title for asked,title in _RULEBOOKS if asked.search(query)]
+    pages=[x for title in titles for x in index
+           if x.get('kind')=='Rule' and '#' not in x.get('href','')
+           and title.search(x.get('title','')) and lang in (None,x.get('language'))]
+    return sorted(pages,key=lambda x:x.get('language')!='zh-CN')
+
+
 def _terms(text):
     terms=_TERM_RE.findall(text.casefold())
     for run in _CJK_RUN_RE.findall(text):
@@ -498,7 +517,9 @@ def search(kind=None,query='',card_name='',rule_number='',limit=6,data=None,doma
             score=sum(5 if t in title else 1 if t in text else 0 for t in terms)
             if score: arr.append((score,x))
         arr.sort(key=lambda y:(-y[0],bool(y[1].get('passage')),y[1].get('href','')))
-        return [_pack(x) for _,x in arr[:limit]]
+        books=_requested_rulebooks(q,lang,d['index'])
+        ranked=books+[x for _,x in arr if x not in books]
+        return [_pack(x) for x in ranked[:limit]]
     if k=='card_search_page':
         groups=[[t.strip().casefold() for t in g.split('|') if t.strip()] for g in q.split('&') if g.strip()]
         allowed=set(filter(None,(domains or card_name).split(','))); ctype=card_type or rule_number; found=[]

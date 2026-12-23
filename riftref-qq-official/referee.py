@@ -514,9 +514,9 @@ def format_sources(entries):
 def clean_model_markdown(text):
     text=str(text or '')
     text=re.sub(r'!\[[^\]]*\]\([^)]*\)', '[图片已省略]', text)
-    text=re.sub(r'\[([^\]]*)\]\([^)]*\)', r'\1（链接已移除）', text)
+    text=re.sub(r'\[([^\]]*)\]\([^)]*\)', r'\1（见文末来源）', text)
     text=re.sub(r'<[^>]*>', '', text)
-    text=re.sub(r'https?://[^\s<>。！？；，、]+', '（链接已移除）', text, flags=re.I)
+    text=re.sub(r'https?://[^\s<>。！？；，、]+', '（见文末来源）', text, flags=re.I)
     text=text.replace('@', '＠')
     text=re.sub(r'```[^\n]*', '', text)
     lines=[]; list_number=0
