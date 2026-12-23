@@ -379,18 +379,27 @@ class CardLanguageTests(unittest.IsolatedAsyncioTestCase):
                           bot.send.await_args.args[1]['content'])
             self.assertNotIn(('GROUP_AT_MESSAGE_CREATE', 'group', 'other'), bot.card_history)
 
-    async def test_homophone_requires_confirmation_and_preserves_language(self):
-        bot = qqbot.Bot('mock', 'mock', [], credentials={})
-        bot.send = AsyncMock()
-        candidate = {**CARD, 'text':'【同音错字候选，需确认】'}
+    async def test_homophones_ask_only_between_several_cards_and_preserve_language(self):
+        first = {**CARD, 'text':'【同音错字候选，需确认】\n效果'}
+        second = {**first, 'title':'另一张', 'code':'TST-002'}
         async def enrich(card, language):
             return {**card, 'text':language, 'language':language, 'image_urls':[IMAGE]}
-        with patch('qqbot.migrated_search', return_value=[candidate]), patch('qqbot.enrich_card', side_effect=enrich), patch.object(bot.interactions, 'append'):
-            await bot.dispatch(event('c2c', '查卡 英文 金克斯', 'query'))
-            self.assertIn('没有找到匹配卡牌，可能是同音错字，请确认：', bot.send.await_args.args[1]['markdown']['content'])
-            self.assertEqual(bot.send.await_args.args[1]['keyboard']['content']['rows'][0]['buttons'][0]['action']['data'], '1')
-            await bot.dispatch(event('c2c', '1', 'choice'))
-            self.assertIn('英文', bot.send.await_args.args[1]['markdown']['content'])
+        for results in ([first], [first, second]):
+            with self.subTest(candidates=len(results)):
+                bot = qqbot.Bot('mock', 'mock', [], credentials={})
+                bot.send = AsyncMock()
+                with patch('qqbot.migrated_search', return_value=results), patch('qqbot.enrich_card', side_effect=enrich), patch.object(bot.interactions, 'append'):
+                    await bot.dispatch(event('c2c', '查卡 英文 金克斯', 'query'))
+                    reply = bot.send.await_args.args[1]
+                    if len(results) == 1:
+                        self.assertIn('没有找到「金克斯」，已按同音卡名查询。', reply['markdown']['content'])
+                        self.assertNotIn('需确认', reply['markdown']['content'])
+                        self.assertEqual(bot.pending, {})
+                    else:
+                        self.assertIn('没有找到匹配卡牌，可能是同音错字，请确认：', reply['markdown']['content'])
+                        self.assertEqual(reply['keyboard']['content']['rows'][0]['buttons'][0]['action']['data'], '1')
+                        await bot.dispatch(event('c2c', '1', 'choice'))
+                    self.assertIn('英文', bot.send.await_args.args[1]['markdown']['content'])
 
     async def test_language_switch_without_card_history_replies_prompt_and_mentions_in_group(self):
         bot = qqbot.Bot('mock', 'mock', [], credentials={})

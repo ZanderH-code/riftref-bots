@@ -149,6 +149,26 @@ class OfficialEventTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([group['name'] for group in grouped],['阿狸'])
         self.assertTrue(all('格雷福斯' not in item['title'] for item in grouped[0]['results']))
 
+    async def test_single_homophone_answers_directly_and_says_which_card(self):
+        for question, typo, name in (
+                ('微光勇者打出时摧毁场上的炸弹哪个效果先？为什么和牺牲不一样', '微光勇者', '微光泳者'),
+                ('《灼焰飞隆》能进攻吗，灼焰飞隆打出时呢', '灼焰飞隆', '灼焰飞龙')):
+            with self.subTest(question=question):
+                bot=qqbot.Bot('mock','mock',[],credentials={}); sent=[]
+                async def send(path,payload): sent.append(payload.copy())
+                bot.send=send
+                with patch('qqbot.Judge') as judge, patch.object(bot.interactions,'append'):
+                    judge.return_value.reply=AsyncMock(return_value=qqbot.CitationAnswer('会先结算伤害。\n1. 依据。',[]))
+                    await bot.dispatch({'t':'C2C_MESSAGE_CREATE','d':{'id':'one','author':{'user_openid':'u'},'content':question}})
+                prompt=judge.return_value.reply.await_args.args[0]
+                self.assertTrue(prompt.startswith(question.replace(typo,name)))
+                self.assertIn(f'已确认卡牌：{name}',prompt)
+                self.assertEqual(len(sent),1)
+                self.assertIn(f'已将「{typo}」理解为「{name}」',payload_text(sent[0]))
+                # The note must not take the place of the ruling in the headline.
+                self.assertTrue(payload_text(sent[0]).startswith('【结论】会先结算伤害。'))
+                self.assertEqual(bot.pending,{})
+
     async def test_exact_rule_number_returns_original_without_candidate_prompt(self):
         bot=qqbot.Bot('mock','mock',[],credentials={}); bot.send=AsyncMock()
         exact={'kind':'Rule','title':'规则 424.1','code':'424.1','text':'编号唯一规则原文','source_url':'https://riftref.org/zh/424.1'}

@@ -148,6 +148,15 @@ class CardMentionsTests(unittest.TestCase):
                 mentions = resolve_mentions(prefix + '灵鹫的效果呢')
                 self.assertEqual([m['mention'] for m in mentions], ['灵鹫'])
 
+    def test_only_unique_homophones_are_corrected(self):
+        from card_mentions import correct_unique_homophones
+        text, found = correct_unique_homophones('远古巨龙征服希拉纳修道院可以抽牌吗')
+        self.assertEqual(text, '远古巨龙征服希拉娜修道院可以抽牌吗')
+        self.assertEqual([(typo, card['name']) for typo, card in found], [('希拉纳修道院', '希拉娜修道院')])
+        # Several cards, a similar name with another sound, and exact names stay untouched.
+        for text in ('蓝戴安娜先触发吗', '灼焰飞虎能进攻吗', '灼焰飞龙能进攻吗'):
+            self.assertEqual(correct_unique_homophones(text), (text, []))
+
     def test_21c_name_boundaries_and_homophone_candidates(self):
         for question, expected in (('我方打出冰霜射手', '冰霜射手'),
                                    ('敌方的卡萨丁在战场', '卡萨丁')):

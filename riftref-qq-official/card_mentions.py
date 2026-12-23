@@ -26,12 +26,14 @@ _NAME_LENGTHS = _BUILT['name_lengths']
 _DEFAULT_ALIAS_INDEX = None
 _DEFAULT_MATCH_INDEX = None
 _DEFAULT_PARTIAL_INDEX = None
+_DEFAULT_HOMOPHONE_INDEX = None
 
 
 def reload_if_changed():
     """Rebuild card mention indexes when datafiles has loaded a new revision."""
     global _DATASET, DATA_SOURCE, _BUILT, _DEFAULT_CARDS, _RULE_WORDS, _RULE_TEXTS
     global _NAME_LENGTHS, _DEFAULT_ALIAS_INDEX, _DEFAULT_MATCH_INDEX, _DEFAULT_PARTIAL_INDEX
+    global _DEFAULT_HOMOPHONE_INDEX
     latest = datafiles.load_dataset()
     if latest is _DATASET:
         return False
@@ -49,6 +51,7 @@ def reload_if_changed():
     _DEFAULT_ALIAS_INDEX = None
     _DEFAULT_MATCH_INDEX = None
     _DEFAULT_PARTIAL_INDEX = None
+    _DEFAULT_HOMOPHONE_INDEX = None
     looks_like_unknown_card_name.cache_clear()
     return True
 _MIN_NAME_LEN = min(_NAME_LENGTHS) if _NAME_LENGTHS else 0
@@ -190,6 +193,61 @@ def _similar_shape(a, b):
         return False
     differences = [(x, y) for x, y in zip(a, b) if x != y]
     return len(differences) == 1 and frozenset(differences[0]) in _SIMILAR_SHAPES
+
+
+def _homophone_index():
+    """Index Chinese card names by every one-character gap; also return exact names."""
+    global _DEFAULT_HOMOPHONE_INDEX
+    if _DEFAULT_HOMOPHONE_INDEX is None:
+        gaps, lengths = {}, set()
+        exact = {alias for alias in _ALIASES['nicknames']}
+        for card in _DEFAULT_CARDS:
+            for name in {card.get('name') or '', card.get('localizedBaseName') or ''}:
+                exact.add(name)
+                # Two-character names collide with too many ordinary words.
+                if not re.fullmatch(r'[一-鿿]{3,}', name):
+                    continue
+                lengths.add(len(name))
+                for i in range(len(name)):
+                    gaps.setdefault((name[:i], name[i + 1:]), []).append((name, card))
+        _DEFAULT_HOMOPHONE_INDEX = (gaps, sorted(lengths, reverse=True), exact - {''})
+    return _DEFAULT_HOMOPHONE_INDEX
+
+
+def correct_unique_homophones(text):
+    """Replace one-character homophone typos that can only mean one card.
+
+    Returns the corrected text and ``[(typo, card), ...]``. A typo matching
+    several different cards is left alone so the user is still asked.
+    """
+    from riftsearch import _char_pron
+
+    gaps, lengths, exact = _homophone_index()
+    corrections = []
+    taken = [match.span() for name in exact if name in text
+             for match in re.finditer(re.escape(name), text)]
+    replacements = []
+    for length in lengths:
+        for start in range(len(text) - length + 1):
+            end = start + length
+            token = text[start:end]
+            if token in exact or any(left <= start and end <= right for left, right in taken):
+                continue
+            matches = {}
+            for i, char in enumerate(token):
+                for name, card in gaps.get((token[:i], token[i + 1:]), ()):
+                    if _char_pron(char) & _char_pron(name[i]):
+                        matches.setdefault(card.get('name') or name, (name, card))
+            if len(matches) != 1:
+                continue
+            name, card = next(iter(matches.values()))
+            taken.append((start, end))
+            replacements.append((start, end, name))
+            if all(typo != token for typo, _ in corrections):
+                corrections.append((token, card))
+    for start, end, name in sorted(replacements, reverse=True):
+        text = text[:start] + name + text[end:]
+    return text, corrections
 
 
 def _approximate_phrase(phrase, cards):

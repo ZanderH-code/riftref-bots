@@ -36,7 +36,7 @@ from riftsearch import (search as migrated_search,
 from interaction_log import InteractionLog
 import notify_sender
 import notify_store
-from card_mentions import (resolve_mentions, is_strong_card_position, looks_like_unknown_card_name,
+from card_mentions import (correct_unique_homophones, resolve_mentions, is_strong_card_position, looks_like_unknown_card_name,
                            can_skip_semantic_recognition, has_unresolved_card_position)
 from card_semantics import merge_semantic_mentions
 
@@ -3056,7 +3056,12 @@ class Bot:
                     matches=[c for c in MIGRATED_DATA['cards'] if all(term in (c.get('name','')+' '+c.get('englishName','')).casefold() for term in terms)]
                     for match in matches[:6]:
                         results.extend(await asyncio.to_thread(migrated_search,'card',card_name=match.get('publicCode',''),limit=1))
-                if len(results)>1 or (results and '同音错字候选' in results[0].get('text','')):
+                homophone_note=''
+                if len(results)==1 and '同音错字候选' in results[0].get('text',''):
+                    # Only one card sounds like the query: show it instead of asking.
+                    results=[{**results[0],'text':results[0]['text'].partition('\n')[2]}]
+                    homophone_note=f"没有找到「{card_query}」，已按同音卡名查询。\n"
+                if len(results)>1:
                     candidate_results=results
                     self.pending[choice_key]={'expires':now+120,'results':results,'question':card_query,'language':language}
                     prompt=' @我 并回复编号' if typ.startswith('GROUP') else '回复编号'
@@ -3066,6 +3071,7 @@ class Bot:
                 elif results:
                     self.card_history[history_key]={'card':results[0],'expires':now+120}
                     x=await enrich_card(results[0],language)
+                    if homophone_note: x={**x,'text':homophone_note+x.get('text','')}
                     result=f"{card_heading(x)}\n{x.get('text','')}\n来源：{x.get('source_url','')}"; image=x.get('image_url')
                     if image: card_result=x
                     else: card_without_image=True
@@ -3143,9 +3149,13 @@ class Bot:
                     else:
                         result='没有找到匹配资料。可尝试英文关键词或规则编号。'
             else:
+                content, corrections=await asyncio.to_thread(correct_unique_homophones, content)
                 mentions=await asyncio.to_thread(resolve_mentions, content, history=history['card'] if history else None)
                 mentions, semantic_uncertain=await recognize_question_mentions(content, mentions,
                     history.get('card') if history else None)
+                mentions=[{'mention': '', 'status': 'resolved', 'candidates': [],
+                           'interpretation': f"注：已将「{typo}」理解为「{card.get('name','')}」；如果不是这张，请用完整卡名重新提问。"}
+                          for typo, card in corrections] + mentions
                 if mentions:
                     result, candidate_results=await verify_question(content, mentions, [], uncertain=semantic_uncertain)
                     image=None
