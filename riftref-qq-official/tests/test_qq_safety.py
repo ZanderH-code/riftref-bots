@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, patch
 
 from aiohttp import ClientSession, web
 import qqbot
+from tests.isolated_log import setUpModule  # noqa: F401
 
 
 class CredentialTests(unittest.TestCase):
@@ -248,6 +249,7 @@ class FatalErrorTests(unittest.IsolatedAsyncioTestCase):
                     bot.status(last_error_code=987)
                     raise qqbot.QQError(status, 987)
                 bot.connection = fail
+                bot.refresh_token_loop = AsyncMock()  # spins forever on a mocked sleep
                 with patch('qqbot.asyncio.sleep', new_callable=AsyncMock) as sleep:
                     with self.assertRaises(qqbot.QQError):
                         await bot.run()
@@ -255,6 +257,7 @@ class FatalErrorTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(json.loads(path.read_text())['last_error_code'], 987)
         bot = qqbot.Bot('test-id', 'test-secret', [])
         bot.connection = AsyncMock(side_effect=[qqbot.QQError(503, 42), qqbot.QQError(403, 43)])
+        bot.refresh_token_loop = AsyncMock()
         with patch('qqbot.asyncio.sleep', new_callable=AsyncMock) as sleep:
             with self.assertRaises(qqbot.QQError):
                 await bot.run()

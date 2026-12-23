@@ -84,10 +84,10 @@ class CardMediaTests(unittest.IsolatedAsyncioTestCase):
         with patch('qqbot.load_card_image', return_value=b'image'):
             cooked = await bot.materialize_card_images(card)
         deleted = [path for method, path in calls if method == 'DELETE']
-        self.assertEqual(deleted, ['/v2/media-images/id-0/delete'])
-        self.assertEqual(cooked['image_urls'], ['qqbot-media://image/v1/token-1', card['image_urls'][1]])
+        self.assertEqual(deleted, ['/v2/media-images/id-0/delete', '/v2/media-images/id-1/delete'])
+        self.assertEqual(cooked['image_urls'], ['qqbot-media://image/v1/token-1', 'qqbot-media://image/v1/token-2'])
         self.assertIn(('DUAL', card['image_urls'][0]), bot.card_media_cache)
-        self.assertNotIn(('DUAL', card['image_urls'][1]), bot.card_media_cache)
+        self.assertIn(('DUAL', card['image_urls'][1]), bot.card_media_cache)
         self.assertEqual(len(bot.card_media_cache), 100)
 
     async def test_quota_failure_lists_deletes_then_retries_prepare(self):

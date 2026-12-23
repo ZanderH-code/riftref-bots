@@ -7,8 +7,7 @@ from referee import CORE_RULES_PREFACE, Judge, core_rulebook_text
 FAQ_CLAUSE = ('涉及具体卡牌时，先检索适用于该卡、条件与问题一致的官方 FAQ；'
               '有适用 FAQ 时优先依据其结论与机制，再核对现行核心规则和勘误。')
 ERRATA_CLAUSE = '问题涉及的所有卡牌都要逐张检查勘误；有修订文本时按勘误后的文本判断。'
-AMBIGUITY_CLAUSE = ('名称不完整、是简称或昵称、或有多个候选时，说明歧义并请用户确认；'
-                    '不得按名称猜测，也不得自行选取其中一张。')
+AMBIGUITY_CLAUSE = '仅在结合上下文仍有多张合理候选、无法唯一确定时，才说明歧义并请用户确认，不得凭空猜测。'
 
 
 class _Response:

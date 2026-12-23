@@ -11,7 +11,7 @@ import qqbot
 from card_mentions import resolve_mentions
 from card_semantics import merge_semantic_mentions
 from model_router import ModelFailure, ModelRouter
-from referee import Judge
+from referee import Judge, semantic_layer_timeout
 from riftsearch import DATA
 
 
@@ -84,7 +84,7 @@ class SemanticMergeTests(unittest.TestCase):
         merged = merge_semantic_mentions(question, local,
             {'mentions': [semantic_item('橙狮子狗到战场', '雷恩加尔 异兽猎手', typo=True)],
              'ordinary_spans': []}, DATA['cards'])
-        self.assertEqual([mention['mention'] for mention in merged], ['橙狮子狗'])
+        self.assertEqual([mention['mention'] for mention in merged], ['狮子狗'])
         self.assertTrue(all(card.get('title') and card.get('code')
                             for mention in merged for card in mention['candidates']))
 
@@ -322,7 +322,7 @@ class SemanticJudgeClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('未核实名称：', prompt)
         self.assertIn('测试卡效果是什么', prompt)
 
-    async def test_compact_prompt_caps_output_and_uses_twenty_second_budget(self):
+    async def test_compact_prompt_caps_output_and_uses_the_layer_timeout(self):
         payload = {'choices': [{'message': {'content': '{"mentions":[],"ordinary_spans":[]}'} }]}
         class Response:
             async def __aenter__(self): return self
@@ -336,7 +336,7 @@ class SemanticJudgeClientTests(unittest.IsolatedAsyncioTestCase):
         result = await judge.identify_card_mentions('规则问题', [{'title': '历史卡', 'code': 'T-1'}])
         self.assertEqual(result, {'mentions': [], 'ordinary_spans': []})
         kwargs = session.post.call_args.kwargs
-        self.assertEqual(kwargs['timeout'].total, 20)
+        self.assertEqual(kwargs['timeout'].total, semantic_layer_timeout())
         self.assertGreaterEqual(kwargs['json']['max_tokens'], 4096)
         self.assertLess(judge.last_semantic_request_metrics['prompt_chars'], 1000)
         user_payload = __import__('json').loads(kwargs['json']['messages'][1]['content'])

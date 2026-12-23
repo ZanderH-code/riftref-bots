@@ -52,7 +52,7 @@ def _sanitize(value):
 class RecentContextBuffer:
     """Bounded per-chat ring buffer of recent bot interactions for bug-report context."""
 
-    def __init__(self, max_chats: int = 128, max_per_chat: int = 6):
+    def __init__(self, max_chats: int = 128, max_per_chat: int = 20):
         self._lock = threading.Lock()
         self._max_chats = max_chats
         self._max_per_chat = max_per_chat

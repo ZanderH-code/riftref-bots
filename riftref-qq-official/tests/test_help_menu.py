@@ -76,7 +76,7 @@ class HelpMenuTests(unittest.IsolatedAsyncioTestCase):
                 with self.subTest(scene=scene,command=command):
                     direct=self.bot(); clicked=self.bot()
                     async def render(card, language): return qqbot.render_card(card,language)
-                    with patch('qqbot.enrich_card',new=render), patch.object(direct.interactions,'append'), patch.object(clicked.interactions,'append'):
+                    with patch('qqbot.secrets.token_hex',return_value='0'*8), patch('qqbot.enrich_card',new=render), patch.object(direct.interactions,'append'), patch.object(clicked.interactions,'append'):
                         await direct.dispatch(event(scene,command,'same-message'))
                         await clicked.dispatch(event(scene,('<@!mockbot> ' if scene=='group' else '')+command,'same-message'))
                     self.assertEqual([c.args[1] for c in direct.send.await_args_list],

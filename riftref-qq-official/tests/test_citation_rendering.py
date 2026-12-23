@@ -165,14 +165,15 @@ class CitationRenderingTests(unittest.IsolatedAsyncioTestCase):
                     source_text = '\n'.join(source_parts)
                     body_refs = set(re.findall(r'(?<![!\w])\[(\d+)\]', body_text))
                     source_refs = set(re.findall(r'(?m)^\[(\d+)\]', source_text))
-                    self.assertNotIn('[3]', body_text)
-                    self.assertNotIn('3] 卡牌 金克丝（无可用链接）', source_text)
+                    # The link-less source is dropped and the rest are renumbered 1, 2.
+                    self.assertNotIn('、、', body_text)
+                    self.assertNotIn('金克丝', source_text)
                     if reject_urls:
-                        self.assertEqual(body_refs, {'1', '4'})
-                        self.assertIn('（引用 [1]、[4] 的链接无法发送）', source_text)
+                        self.assertEqual(body_refs, {'1', '2'})
+                        self.assertIn('（引用 [1]、[2] 的链接无法发送）', source_text)
                         self.assertNotIn('https://', '\n'.join(rendered))
                     else:
-                        self.assertEqual(body_refs, {'1', '4'})
+                        self.assertEqual(body_refs, {'1', '2'})
                         self.assertEqual(source_refs, body_refs)
                         source_by_number = {match.group(1): match.group(2)
                             for match in re.finditer(r'(?m)^\[(\d+)\].*?(https://riftref.org/\S+)', source_text)}
@@ -183,10 +184,10 @@ class CitationRenderingTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(source_text.count(url), 2 if not reject_urls else 0)
                     if not reject_urls and reject_markdown:
                         self.assertIn(f'[1] 规则 424.1 {url}', source_text)
-                        self.assertIn(f'[4] 同一来源 {url}', source_text)
+                        self.assertIn(f'[2] 同一来源 {url}', source_text)
                     elif not reject_urls:
                         self.assertIn(f'[1] 规则 424.1 [来源]({url})', source_text)
-                        self.assertIn(f'[4] 同一来源 [来源]({url})', source_text)
+                        self.assertIn(f'[2] 同一来源 [来源]({url})', source_text)
                     delivered_url_count = sum(
                         payload.get('content', payload.get('markdown', {}).get('content', '')).count(url)
                         for payload in delivered)
@@ -371,19 +372,22 @@ class CitationRenderingTests(unittest.IsolatedAsyncioTestCase):
                              for p in payloads if not p.get('_mock_rejected')]
                 text = '\n'.join(delivered)
                 self.assertNotIn('[9]', text)
-                self.assertNotIn('[3]', text)
+                self.assertNotIn('三', text)
                 self.assertNotIn('[8-7]', text)
+                if not reject_urls:
+                    for number, title in ((1, '一'), (2, '二'), (3, '四')):
+                        self.assertIn(f'[{number}] {title} ', text)
                 if reject_urls:
                     self.assertFalse(any('https://' in chunk for chunk in delivered))
                     self.assertTrue(any('的链接无法发送' in chunk for chunk in delivered))
                     body = next(chunk for chunk in delivered if '依据' in chunk)
                     self.assertIn('[1][2]', body)
-                    self.assertIn('[2][4]', body)
+                    self.assertIn('[2][3]', body)
                 else:
                     body = next(chunk for chunk in delivered if '依据' in chunk)
                     self.assertIn('[1][2]', body)
-                    self.assertIn('[2][4]', body)
-                    for number in (1, 2, 4):
+                    self.assertIn('[2][3]', body)
+                    for number in (1, 2, 3):
                         self.assertRegex(text, rf'(?m)^\[{number}\].*https://riftref\.org/')
 
     def test_report_extracts_markdown_and_plain_urls(self):

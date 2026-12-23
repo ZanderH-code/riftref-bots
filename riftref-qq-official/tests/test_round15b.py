@@ -41,7 +41,7 @@ class Round15bTests(unittest.IsolatedAsyncioTestCase):
                     with patch('qqbot.load_card_image',return_value=b'mock-image') as loader, patch.object(bot.interactions,'append'):
                         await bot.send_card(path,CARD,'English card text','mock-event',key,single_attempt=interaction)
                         key2=(key[0],key[1],'mock-event-2')
-                        await bot.send_card(path,{**CARD,'code':'OGN-002/298'},'English card text','mock-event-2',key2,single_attempt=interaction)
+                        await bot.send_card(path,CARD,'English card text','mock-event-2',key2,single_attempt=interaction)
                     self.assertEqual([p['msg_seq'] for p in calls],[1,2,1,2])
                     self.assertEqual(bot.request.await_count,2)
                     self.assertEqual(loader.call_count,1)

@@ -21,7 +21,7 @@ def load_cases(path=None):
 
 
 def build_evidence(question, extras=()):
-    evidence = referee.retrieve_multi_source_evidence(question, total_limit=8)
+    evidence = referee.retrieve_multi_source_evidence(question, total_limit=referee.INITIAL_EVIDENCE_LIMIT)
     for code in extras:
         found = search('rule', rule_number=code, limit=1)
         if found:

@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock, patch
 import qqbot
 from interaction_log import InteractionLog
+from tests.isolated_log import setUpModule  # noqa: F401
 
 def payload_text(payload):
     return payload.get('content', payload.get('markdown', {}).get('content', ''))

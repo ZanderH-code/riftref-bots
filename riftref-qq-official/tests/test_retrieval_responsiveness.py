@@ -123,6 +123,6 @@ class RetrievalResponsivenessTests(unittest.IsolatedAsyncioTestCase):
             await bot.dispatch({'t':'C2C_MESSAGE_CREATE','d':{'id':'reuse','author':{'user_openid':'u'},
                 'content':'眩晕能移动吗'}})
         retrieve.assert_called_once()
-        self.assertEqual(retrieve.call_args.kwargs['total_limit'],8)
+        self.assertEqual(retrieve.call_args.kwargs['total_limit'],qqbot.INITIAL_EVIDENCE_LIMIT)
         self.assertEqual(judge.return_value.reply.await_args.kwargs['initial_evidence'],evidence)
         judge.return_value.classify_question.assert_not_awaited()

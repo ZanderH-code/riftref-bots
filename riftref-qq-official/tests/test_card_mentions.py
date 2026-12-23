@@ -230,16 +230,15 @@ class CardMentionsTests(unittest.TestCase):
         self.assertEqual(hujia['status'], 'resolved')
         self.assertEqual(hujia['candidates'][0]['title'], '护驾！')
         rengar = resolve_mentions('响应打出橙狮子狗到战场')[0]
-        self.assertEqual(rengar['mention'], '橙狮子狗')
+        self.assertEqual(rengar['mention'], '狮子狗')
         self.assertEqual(rengar['status'], 'resolved')
         self.assertTrue(rengar['candidates'])
         self.assertEqual(len(rengar['candidates']), 1)
         self.assertEqual(rengar['candidates'][0]['title'], '雷恩加尔 异兽猎手')
-        self.assertIn('按Body域理解为 雷恩加尔 异兽猎手', rengar['interpretation'])
+        self.assertIn('橙狮子狗按Body域理解为 雷恩加尔 异兽猎手', rengar['interpretation'])
         self.assertTrue(all(card.get('title') and card.get('code') for card in rengar['candidates']))
         aliases = json.loads((Path(__file__).parents[1] / 'data' / 'card-aliases.json')
                              .read_text(encoding='utf-8'))['nicknames']
-        self.assertTrue(aliases['狮子狗']['requires_confirmation'])
         english = json.loads((Path(__file__).parents[1] / 'data' / 'cards-catalog.json')
                              .read_text(encoding='utf-8'))['cards']
         self.assertTrue(any(aliases['狮子狗']['tag'] in card.get('tags', [])

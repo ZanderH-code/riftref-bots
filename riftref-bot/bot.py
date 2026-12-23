@@ -25,6 +25,7 @@ from referee import (ModelAnswer, ModelErrorAnswer, ModelFailure, Referee, model
                      model_failure_message, split_reply)
 from referee import REPLY_DEADLINE
 from riftref_core.bug_report import RecentContextBuffer, parse_bug_command, record_bug_report
+from riftref_core.followup import has_followup_cue, is_followup, previous_exchanges
 
 nonebot.init(host="127.0.0.1", port=8080)
 nonebot.get_driver().register_adapter(Adapter)
@@ -35,6 +36,8 @@ card_listings = {}
 recent_context = RecentContextBuffer()
 BUG_REPORT_LOG = os.environ.get("BUG_REPORT_LOG", str(os.path.join(os.path.dirname(os.path.abspath(__file__)), "logs", "bug-reports.jsonl")))
 MODEL_TOTAL_TIMEOUT = 600
+PROGRESS_NOTICE_SECONDS = 60
+PROGRESS_NOTICE = "这个问题比较复杂，还在核对规则，请再稍等。"
 model_gate = asyncio.Semaphore(2)
 model_deadline = contextvars.ContextVar("model_deadline", default=None)
 interaction = contextvars.ContextVar("interaction", default=None)
@@ -143,6 +146,27 @@ async def send_logged(message, *, unconfirmed_on_error=False):
     return result
 
 
+async def with_progress(work):
+    """Await a ruling, sending one progress notice when it runs long."""
+    task = asyncio.ensure_future(work)
+    done, _ = await asyncio.wait({task}, timeout=PROGRESS_NOTICE_SECONDS)
+    if not done:
+        try:
+            await send_logged(PROGRESS_NOTICE)
+        except Exception as error:
+            nonebot.logger.warning(f"progress notice failed ({type(error).__name__})")
+    return await task
+
+
+def followup_context(event, text):
+    """The asker's earlier exchanges when this question depends on them, else []."""
+    group_id = getattr(event, "group_id", None)
+    chat_key = f"group:{group_id}" if group_id is not None else f"private:{event.user_id}"
+    if not is_followup(text):
+        return []
+    return previous_exchanges(recent_context.snapshot(chat_key, limit=20), event.user_id)
+
+
 async def run_model_work(function, *args):
     loop = asyncio.get_running_loop()
     deadline = model_deadline.get()
@@ -170,6 +194,12 @@ def only_choice(candidates):
     """Return the card when every candidate is a printing of the same card."""
     unique = {(card["name"].casefold(), str(card.get("englishName") or "").casefold()) for card in candidates}
     return candidates[0] if len(unique) == 1 else None
+
+
+def named_before(candidates, followup):
+    """Narrow to the card already named in the question being followed up, if exactly one is."""
+    named = [card for card in candidates if any(card["name"] in item["question"] for item in followup)]
+    return named if named and only_choice(named) else candidates
 
 
 def replace_card_name(text, name, card):
@@ -245,7 +275,7 @@ async def handle(event: MessageEvent):
         try:
             state = interaction.get()
             if state is not None:
-                fields = {k: v for k, v in state.items() if k not in ("interaction_id", "sequence", "started", "_replies")}
+                fields = {k: v for k, v in state.items() if k not in ("interaction_id", "sequence", "started", "_replies", "_ruled")}
                 fields["duration_ms"] = round((time.monotonic() - state["started"]) * 1000)
                 log_event("finish", **fields)
                 if state.get("processing_type") != "bug_report":
@@ -257,7 +287,9 @@ async def handle(event: MessageEvent):
                         processing_type=state.get("processing_type", ""),
                         query=state.get("effective_text", ""),
                         reply_preview=reply_preview,
-                        result=state.get("result", ""),
+                        # Only rulings can serve as context for a follow-up.
+                        result=("replied" if state.get("result") == "answered" and not state.get("_ruled")
+                                else state.get("result", "")),
                         duration_ms=fields["duration_ms"],
                     )
         except Exception:
@@ -488,10 +520,14 @@ async def handle_message(event: MessageEvent):
     is_question = text not in ("帮助", "怎么用") and not re.match(r"^(?:FAQ|勘误)(?![\u4e00-\u9fff])", text, re.I)
     if interaction.get() and interaction.get().get("processing_type") != "choice":
         set_interaction(processing_type="question" if is_question else ("help" if text in ("帮助", "怎么用") else "lookup"))
+    followup = []
     if is_question:
         await send_logged("收到，正在确认问题范围并查阅资料，请稍等。")
-        # The original question already passed the scope check before the choice was offered.
-        in_scope = True if resumed else await run_model_work(referee.classify_question, text, True)
+        # A quoted message already supplies the context.
+        if not (getattr(event, "reply", None) and not resumed):
+            followup = followup_context(event, text)
+        # A resumed choice already passed the scope check; a follow-up alone may look off-topic.
+        in_scope = True if resumed or (followup and has_followup_cue(text)) else await run_model_work(referee.classify_question, text, True)
         if isinstance(in_scope, ModelFailure):
             if os.environ.get("JUDGE_BRIDGE_URL", "http://127.0.0.1:8092/v1/judge").strip():
                 nonebot.logger.warning("local classify failed; proceeding to shared judge bridge")
@@ -593,7 +629,8 @@ async def handle_message(event: MessageEvent):
             return
         homophone = referee.homophone_card_candidates(text, embedded=True)
         accepted = set()
-        while homophone and homophone[0] not in accepted and (card := only_choice(homophone[1])):
+        while homophone and homophone[0] not in accepted and (
+                card := only_choice(named_before(homophone[1], followup))):
             accepted.add(homophone[0])
             text = await accept_only_choice(text, homophone[0], card)
             homophone = referee.homophone_card_candidates(text, embedded=True)
@@ -615,7 +652,7 @@ async def handle_message(event: MessageEvent):
             resolved_names.add(name)
             if len(name) == 1:
                 break
-            card = only_choice(candidates)
+            card = only_choice(named_before(candidates, followup))
             resolved = (await accept_only_choice(text, name, card) if card
                         else await resolve_candidates(text, name, candidates))
             if resolved is None:
@@ -637,9 +674,13 @@ async def handle_message(event: MessageEvent):
         bridge_url = os.environ.get("JUDGE_BRIDGE_URL", "http://127.0.0.1:8092/v1/judge").strip()
         if bridge_url:
             def _call_bridge(q_text):
-                body_bytes = json.dumps({"question": q_text}).encode("utf-8")
+                body_bytes = json.dumps({"question": q_text, "context": followup, "timeout": 225}).encode("utf-8")
                 headers = {"Content-Type": "application/json", "Accept": "application/json"}
                 payload = referee_module._post_json_keepalive(bridge_url, body_bytes, headers, 230)
+                if payload.get("ruling", True):
+                    set_interaction(_ruled=True)
+                else:
+                    set_interaction(result="degraded")
                 t = payload.get("text")
                 if (payload.get("type") != "CitationAnswer"
                         or not isinstance(t, str) or not t.strip()
@@ -650,7 +691,7 @@ async def handle_message(event: MessageEvent):
                     return None
                 return ModelAnswer(t, "primary")
             try:
-                answer = await asyncio.to_thread(_call_bridge, text)
+                answer = await with_progress(asyncio.to_thread(_call_bridge, text))
                 if answer is None:
                     set_interaction(result="model_unavailable")
                     answer = "裁判服务返回异常，请稍后重试。"

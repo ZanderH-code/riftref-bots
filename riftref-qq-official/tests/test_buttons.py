@@ -3,6 +3,7 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 import qqbot
+from tests.isolated_log import setUpModule  # noqa: F401
 
 
 CARD = {'title':'卡', 'code':'OGN-030/298', 'text':'内容', 'language':'中文',

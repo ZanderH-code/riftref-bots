@@ -2,6 +2,7 @@ import asyncio
 import unittest
 from aiohttp import web, ClientSession
 import qqbot
+from tests.isolated_log import setUpModule  # noqa: F401
 
 
 class GatewayIntegrationTest(unittest.IsolatedAsyncioTestCase):

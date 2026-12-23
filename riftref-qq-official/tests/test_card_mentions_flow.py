@@ -119,15 +119,16 @@ class CardMentionFlowTests(unittest.IsolatedAsyncioTestCase):
             judge.return_value.reply = getattr(mock, 'As' + 'yncMock')(return_value='回答。')
             await self.bot.dispatch(event('mixed', '灵鹫的效果与派克的技能如何结算？', group=True))
             key = ('g', 'u')
-            self.assertEqual(self.bot.pending[key]['group_name'], '灵鹫')
-            await self.bot.dispatch(event('skip-typo', '0', group=True))
-            judge.assert_not_called()
+            # Known ambiguity is asked first; possible typos wait for the model pass.
             self.assertEqual(self.bot.pending[key]['group_name'], '派克')
             self.assertFalse(self.bot.pending[key]['allow_zero'])
             buttons = [b for row in self.bot.send.await_args.args[1]['keyboard']['content']['rows']
                        for b in row['buttons']]
             self.assertNotIn('0', [b['action']['data'] for b in buttons])
             await self.bot.dispatch(event('choose-card', '1', group=True))
+            judge.return_value.reply.assert_not_awaited()
+            self.assertEqual(self.bot.pending[key]['group_name'], '灵鹫')
+            await self.bot.dispatch(event('skip-typo', '0', group=True))
             prompt = judge.return_value.reply.await_args.args[0]
             self.assertNotIn('未核实名称：灵鹫', prompt)
             self.assertIn('已确认卡牌：派克', prompt)

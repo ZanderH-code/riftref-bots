@@ -75,6 +75,7 @@ class Round15Tests(unittest.IsolatedAsyncioTestCase):
             bot = qqbot.Bot('mock', 'mock', [], credentials={})
             bot.request = AsyncMock(return_value={})
             bot.send = AsyncMock(side_effect=qqbot.QQError(400, code))
+            bot.materialize_card_images = AsyncMock(side_effect=lambda card, **kwargs: card)
             ev = interaction('inner')
             ev['id'] = 'INTERACTION_CREATE:inner'
             with patch('qqbot.migrated_search', return_value=[CARD]), patch('qqbot.enrich_card', new=AsyncMock(return_value={**CARD, 'language':'英文'})), self.assertLogs('riftref', 'WARNING') as logs:

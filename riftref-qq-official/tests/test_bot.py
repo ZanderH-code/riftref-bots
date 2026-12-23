@@ -2,6 +2,7 @@ import asyncio
 import unittest
 from referee import answer, load_sources
 from qqbot import Bot
+from tests.isolated_log import setUpModule  # noqa: F401
 
 
 class RefereeTests(unittest.TestCase):
@@ -55,13 +56,14 @@ class RefereeTests(unittest.TestCase):
     def test_glossary_provenance_and_references(self):
         import re
         from referee import GLOSSARY
+        from riftsearch import DATA
         self.assertGreaterEqual(len(GLOSSARY), 120)
-        data = load_sources('data/sources.json')
+        numbers = {str(item.get('code')) for item in DATA['core']}
         for alias, item in GLOSSARY.items():
-            self.assertIn(item['source'], ('卡面对照', '非官方译名'), alias)
+            self.assertIn(item['source'], ('卡面对照', '非官方译名', '口语映射'), alias)
             for number in item['terms']:
                 if re.fullmatch(r'\d{3}(?:\.\w+)*', number):
-                    self.assertTrue(any('Core Rules' in e['title'] and e['text'].startswith(number + '. ') for e in data), (alias, number))
+                    self.assertIn(number, numbers, alias)
 
     def test_default_sources_load(self):
         self.assertTrue(load_sources('data/sources.json'))

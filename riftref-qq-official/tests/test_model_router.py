@@ -1225,10 +1225,11 @@ class ModelRouterTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('private timeout', logs)
 
     async def test_semantic_budget_for_four_layers_is_bounded_by_deadline(self):
-        self.assertEqual(qqbot.semantic_timeout_budget(4, 240.0), 80.0)
-        self.assertEqual(qqbot.semantic_timeout_budget(4, 50.0), 50.0)
-        self.assertEqual(qqbot.semantic_timeout_budget(1, 240.0), 20.0)
-        self.assertEqual(qqbot.semantic_timeout_budget(0, 240.0), 0.0)
+        reserve = qqbot.SEMANTIC_ANSWER_RESERVE_SECONDS
+        self.assertEqual(qqbot.semantic_timeout_budget(2, 240.0, 20.0), 40.0)
+        self.assertEqual(qqbot.semantic_timeout_budget(4, reserve + 50.0, 20.0), 50.0)
+        self.assertEqual(qqbot.semantic_timeout_budget(1, reserve - 1.0, 20.0), 0.0)
+        self.assertEqual(qqbot.semantic_timeout_budget(0, 240.0, 20.0), 0.0)
 
     async def test_reply_all_layers_failed_uses_combined_layered_message(self):
         evidence = {'kind': 'Rule', 'title': '规则 424.1', 'code': '424.1',

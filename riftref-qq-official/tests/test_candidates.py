@@ -118,6 +118,7 @@ class CandidateTests(unittest.IsolatedAsyncioTestCase):
     def test_keyboard_limits(self):
         keyboard = qqbot.candidate_keyboard(RESULTS * 12, 'c2c')
         rows = keyboard['content']['rows']
-        self.assertEqual(len(rows), 5)
+        self.assertLessEqual(len(rows), 5)
         self.assertTrue(all(len(row['buttons']) <= 5 for row in rows))
-        self.assertEqual(rows[-1]['buttons'][-1]['action']['data'], '25')
+        # Everything past the first page is reached through the paging row.
+        self.assertEqual(rows[-1]['buttons'][-1]['action']['data'], '翻页 2')

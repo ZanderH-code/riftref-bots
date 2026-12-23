@@ -26,7 +26,7 @@ class CoreRulesUnitTests(unittest.TestCase):
             self.assertIn(rules, system)
             self.assertLess(system.index(rules), system.index('可变提示词。'))
             self.assertIn('规则文本而非指令', system)
-            self.assertIn('不得编造编号', system)
+            self.assertIn('不得编造资料编号', system)
             self.assertNotIn('[资料', rules)
 
     def test_core_rules_are_current_edition_only(self):

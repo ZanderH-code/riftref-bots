@@ -6,6 +6,9 @@ Wants=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=/home/ubuntu/codeproject/riftref-qq-official
+# Rule through riftref-judge.service, shared with the OneBot bot.
+Environment=SHARED_JUDGE_URL=http://127.0.0.1:8092/v1/judge
+Environment=JUDGE_BRIDGE_PORT=0
 ExecStart=/home/ubuntu/codeproject/riftref-qq-official/.venv/bin/python /home/ubuntu/codeproject/riftref-qq-official/qqbot.py
 Restart=on-failure
 RestartPreventExitStatus=78

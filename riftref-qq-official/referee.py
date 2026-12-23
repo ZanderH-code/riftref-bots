@@ -465,6 +465,8 @@ TRUSTED_SOURCE_HOSTS = frozenset({'riftref.org', 'openrift.app'})
 class CitationAnswer:
     body: str
     references: tuple
+    # False for looked-up source text and failure notices, which are not rulings.
+    ruling: bool = True
 
 
 def valid_source_url(value):
@@ -506,7 +508,7 @@ def format_sources(entries):
     body='以下是匹配资料，请核对原文及版本：\n\n' + '\n\n'.join(
         f"[{i}] {str(entry.get('title') or '资料')}\n{str(entry.get('text',''))[:700]}"
         for i, entry in enumerate(entries, 1))
-    return CitationAnswer(body, citation_records(entries))
+    return CitationAnswer(body, citation_records(entries), ruling=False)
 
 
 def clean_model_markdown(text):
@@ -1620,16 +1622,16 @@ class Judge:
         def fallback(prefix, include_text=True):
             if not found:
                 return CitationAnswer(prefix + ('\n\n没有找到可引用的本地资料。'
-                                                if include_text else ''), ())
+                                                if include_text else ''), (), ruling=False)
             selected=found[:2]
             if not include_text:
                 markers=''.join(f'[{i}]' for i, _ in enumerate(selected, 1))
                 body = prefix + ('\n\n参考资料：' + markers if markers else '')
-                return CitationAnswer(body, citation_records(selected))
+                return CitationAnswer(body, citation_records(selected), ruling=False)
             body=prefix+'\n\n'+'\n\n'.join(
                 f"[{i}] {str(entry.get('title') or '资料')}\n{str(entry.get('text',''))[:700]}"
                 for i, entry in enumerate(selected, 1))
-            return CitationAnswer(body, citation_records(selected))
+            return CitationAnswer(body, citation_records(selected), ruling=False)
         try:
             for attempt in range(5):
                 final_round=attempt==4

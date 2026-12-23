@@ -21,6 +21,7 @@ import referee
 import riftsearch
 from model_router import ModelRouter
 from referee import INITIAL_EVIDENCE_LIMIT, Judge, retrieve_multi_source_evidence
+from riftref_core.followup import clean_context, format_context
 from riftref_core.format_utils import format_ruling_answer
 from riftref_core.mechanism_router import (
     _CARDS as MECHANISM_CARDS,
@@ -38,13 +39,16 @@ ROOT = Path(__file__).resolve().parent
 DATA_CHECK_INTERVAL = 30.0
 ANSWER_CACHE_TTL = float(os.getenv('JUDGE_CACHE_TTL', '1800'))
 ANSWER_CACHE_MAX = int(os.getenv('JUDGE_CACHE_MAX', '256'))
+CONTEXT_EVIDENCE_LIMIT = 8
+RULING_TIMEOUT_SECONDS = 220.0
 _last_data_check = 0.0
 _reload_lock = threading.Lock()
 _WS_RE = re.compile(r'\s+')
 
 
-def _normalize_cache_key(question: str, revision: str | None) -> tuple[str, str]:
-    return (str(revision or ''), _WS_RE.sub(' ', question.strip()))
+def _normalize_cache_key(question: str, revision: str | None, context=()) -> tuple[str, str]:
+    text = '\n'.join([question] + [f"{item['question']}\n{item['answer']}" for item in context])
+    return (str(revision or ''), _WS_RE.sub(' ', text.strip()))
 
 
 def _load_env_file(path):
@@ -97,7 +101,7 @@ def maybe_reload_data(force=False):
 
 async def create_app():
     creds = load_credentials()
-    concurrency = max(1, int(os.getenv('JUDGE_CONCURRENCY', '2')))
+    concurrency = max(1, int(os.getenv('JUDGE_CONCURRENCY', '4')))
     gate = asyncio.Semaphore(concurrency)
     session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=240))
     entries = riftsearch.SOURCE_DATA
@@ -105,15 +109,13 @@ async def create_app():
         'rule_index': RuleExcerptIndex(riftsearch.DATA.get('items', [])),
     }
     answer_cache: OrderedDict[tuple[str, str], tuple[float, dict]] = OrderedDict()
-    inflight: dict[tuple[str, str], asyncio.Future] = {}
+    inflight: dict[tuple[str, str], tuple[asyncio.Future, float]] = {}
     base_model = creds.get('LLM_MODEL', '')
     fallback_models = creds.get('LLM_FALLBACK_MODELS', '')
     reasoning_effort = creds.get('LLM_REASONING_EFFORT') or None
     reasoning_policies = creds.get('LLM_REASONING_EFFORT_POLICIES') or None
 
-    def _check_reload_and_prepare(question: str):
-        if maybe_reload_data():
-            state['rule_index'] = RuleExcerptIndex(riftsearch.DATA.get('items', []))
+    def _retrieve(question: str):
         resolved_names = []
         for mention in card_mentions.resolve_mentions(question):
             for cand in (mention.get('candidates') or [])[:2]:
@@ -126,17 +128,30 @@ async def create_app():
             total_limit=INITIAL_EVIDENCE_LIMIT,
             search_tool=riftsearch.search,
         )
-        routed_cards = route_mechanism_cards(question, evidence=evidence, max_cards=3)
-        pinned_rules = extra_rule_numbers(routed_cards)
+        return evidence, route_mechanism_cards(question, evidence=evidence, max_cards=3)
+
+    def _check_reload_and_prepare(question: str, context):
+        if maybe_reload_data():
+            state['rule_index'] = RuleExcerptIndex(riftsearch.DATA.get('items', []))
+        evidence, routed_cards = _retrieve(question)
+        # A follow-up may omit its cards. Earlier questions only add material:
+        # they never displace what the question itself retrieved.
+        for item in reversed(context):
+            earlier_evidence, earlier_cards = _retrieve(item['question'])
+            known = {(entry.get('kind'), entry.get('title')) for entry in evidence}
+            evidence = evidence + [entry for entry in earlier_evidence
+                                   if (entry.get('kind'), entry.get('title')) not in known][:CONTEXT_EVIDENCE_LIMIT]
+            routed_cards = (routed_cards + [card for card in earlier_cards if card not in routed_cards])[:3]
         adjacent_rules = state['rule_index'].retrieve(
             question,
             evidence=evidence,
-            pinned_rules=pinned_rules,
+            pinned_rules=extra_rule_numbers(routed_cards),
             top_k=6,
         )
         mech_block = format_mechanism_block(routed_cards)
         rules_block = format_rule_excerpts(adjacent_rules)
-        prefix = '\n\n'.join(b for b in (mech_block, rules_block, RIFTBOUND_VS_MTG_CORE_TABLE) if b)
+        prefix = '\n\n'.join(b for b in (mech_block, rules_block, RIFTBOUND_VS_MTG_CORE_TABLE,
+                                         format_context(context)) if b)
         return evidence, routed_cards, adjacent_rules, prefix
 
     async def on_cleanup(_app):
@@ -156,9 +171,14 @@ async def create_app():
             'cache_entries': len(answer_cache),
         }, status=200 if model_ready else 503)
 
-    async def _compute_ruling(question: str):
+    async def _compute_ruling(question: str, context, timeout):
+        # Retrieval and waiting for a slot count too, so the judge stops before its client gives up.
+        async with asyncio.timeout(timeout):
+            return await _rule(question, context)
+
+    async def _rule(question: str, context):
         evidence, routed_cards, adjacent_rules, prefix = await asyncio.to_thread(
-            _check_reload_and_prepare, question
+            _check_reload_and_prepare, question, context
         )
         model_router = ModelRouter(
             base_model,
@@ -176,10 +196,7 @@ async def create_app():
             router=model_router,
         )
         async with gate:
-            ans = await asyncio.wait_for(
-                judge.reply(question, initial_evidence=evidence, context_prefix=prefix),
-                timeout=220,
-            )
+            ans = await judge.reply(question, initial_evidence=evidence, context_prefix=prefix)
         if ans is None:
             return None, 502, 'empty answer'
         if hasattr(ans, 'body'):
@@ -190,6 +207,12 @@ async def create_app():
         payload = {
             'text': text,
             'type': type(ans).__name__,
+            # Structured form for clients that render their own citations.
+            'body': getattr(ans, 'body', text),
+            'references': list(getattr(ans, 'references', None) or ()),
+            # False for failure notices and raw material; those are never cached.
+            'ruling': getattr(ans, 'ruling', False),
+            'failure': model_router.failure_fields(),
             'effort': model_router.reasoning_effort_for(model_router.current_model, 'reply'),
             'mechanism_cards': [c['id'] for c in routed_cards],
             'adjacent_rules': [num for num, _ in adjacent_rules],
@@ -205,8 +228,13 @@ async def create_app():
         if not question:
             return web.json_response({'error': 'empty question'}, status=400)
         no_cache = bool(body.get('no_cache'))
+        context = clean_context(body.get('context'))
+        timeout = body.get('timeout')
+        timeout = (min(RULING_TIMEOUT_SECONDS, max(1.0, float(timeout)))
+                   if isinstance(timeout, (int, float)) and not isinstance(timeout, bool)
+                   else RULING_TIMEOUT_SECONDS)
         rev = riftsearch.DATA_SOURCE.get('revision')
-        cache_key = _normalize_cache_key(question, rev)
+        cache_key = _normalize_cache_key(question, rev, context)
         now = time.monotonic()
         if not no_cache and ANSWER_CACHE_TTL > 0:
             hit = answer_cache.get(cache_key)
@@ -217,8 +245,9 @@ async def create_app():
                     return web.json_response({**cached_payload, 'cached': True})
                 answer_cache.pop(cache_key, None)
 
-        existing_future = inflight.get(cache_key) if not no_cache else None
-        if existing_future is not None:
+        # Join an identical request only if it will not be cut off much earlier than this one.
+        existing_future, existing_deadline = (inflight.get(cache_key) if not no_cache else None) or (None, 0.0)
+        if existing_future is not None and existing_deadline >= now + timeout - 30:
             try:
                 payload, status, err = await asyncio.shield(existing_future)
                 if status == 200 and payload is not None:
@@ -232,12 +261,12 @@ async def create_app():
         loop = asyncio.get_running_loop()
         fut = loop.create_future()
         if not no_cache:
-            inflight[cache_key] = fut
+            inflight[cache_key] = (fut, now + timeout)
         try:
-            payload, status, err = await _compute_ruling(question)
+            payload, status, err = await _compute_ruling(question, context, timeout)
             if status == 200 and payload is not None and not no_cache and ANSWER_CACHE_TTL > 0:
-                if payload.get('type') == 'CitationAnswer':
-                    cur_key = _normalize_cache_key(question, riftsearch.DATA_SOURCE.get('revision'))
+                if payload['ruling']:
+                    cur_key = _normalize_cache_key(question, riftsearch.DATA_SOURCE.get('revision'), context)
                     answer_cache[cur_key] = (time.monotonic() + ANSWER_CACHE_TTL, payload)
                     answer_cache.move_to_end(cur_key)
                     while len(answer_cache) > ANSWER_CACHE_MAX:
@@ -248,7 +277,7 @@ async def create_app():
                 return web.json_response({'error': err or 'empty answer'}, status=status)
             return web.json_response(payload)
         except asyncio.TimeoutError:
-            LOG.warning('judge 请求超时 (220s)')
+            LOG.warning('judge 请求超时 (%.0fs)', timeout)
             if not fut.done():
                 fut.set_result((None, 504, 'timeout'))
             return web.json_response({'error': 'timeout'}, status=504)
@@ -260,7 +289,7 @@ async def create_app():
         finally:
             if not fut.done():
                 fut.set_result((None, 502, 'cancelled'))
-            if not no_cache and inflight.get(cache_key) is fut:
+            if not no_cache and inflight.get(cache_key, (None,))[0] is fut:
                 inflight.pop(cache_key, None)
 
     app = web.Application()

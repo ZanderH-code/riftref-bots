@@ -15,6 +15,7 @@ import stat
 import tempfile
 import time
 import unicodedata
+from dataclasses import replace
 from datetime import datetime, timezone
 from collections import OrderedDict
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
@@ -39,6 +40,7 @@ import notify_store
 from card_mentions import (correct_unique_homophones, resolve_mentions, is_strong_card_position, looks_like_unknown_card_name,
                            can_skip_semantic_recognition, has_unresolved_card_position)
 from card_semantics import merge_semantic_mentions
+from riftref_core.followup import format_context, is_followup, previous_exchanges
 
 LOG = logging.getLogger('riftref')
 
@@ -973,6 +975,20 @@ def semantic_timeout_budget(remaining_layers, remaining, layer_timeout=None):
                         remaining - SEMANTIC_ANSWER_RESERVE_SECONDS))
 
 
+def settle_confirmed_cards(mentions, followup):
+    """Resolve names the user already confirmed in the question being followed up."""
+    codes = {code.casefold() for item in followup
+             for code in re.findall(r'已确认卡牌：[^\n]*（([^（）\n]+)）', item['question'])}
+    settled = []
+    for mention in mentions:
+        matches = [card for card in (mention.get('candidates') or [])
+                   if str(card.get('code', '')).casefold() in codes]
+        if mention.get('status') in ('ambiguous', 'unknown') and len(matches) == 1:
+            mention = {**mention, 'status': 'resolved', 'candidates': matches, 'interpretation': ''}
+        settled.append(mention)
+    return settled
+
+
 class Bot:
     def __init__(self, appid, secret, entries, *, credentials=None, state_file=None, api=None, card_reply_mode=None):
         self.card_reply_mode = (card_reply_mode if card_reply_mode is not None else os.getenv('CARD_REPLY_MODE','markdown')).strip().lower()
@@ -1010,6 +1026,8 @@ class Bot:
         self.recent_context = RecentContextBuffer()
         self.bug_report_log = os.environ.get('BUG_REPORT_LOG', str(Path(__file__).resolve().parent / 'logs' / 'bug-reports.jsonl'))
         self.model_gate = asyncio.Semaphore(2)
+        # Set in production so both bots share one judge; unset runs the in-process judge.
+        self.shared_judge_url = os.environ.get('SHARED_JUDGE_URL', '').strip()
         self.interactions = InteractionLog()
         self.semantic_recognition_stats = []
         self.interactions.redaction_secrets = [self.credentials.get(k,'') for k in
@@ -1026,7 +1044,8 @@ class Bot:
             return
         now = time.monotonic()
         connected_changed = self.state.get('connected') != prev_connected
-        if not connected_changed and (now - self._last_status_write) < 5.0:
+        error_changed = not {'last_error', 'last_error_code'}.isdisjoint(changes)
+        if not (connected_changed or error_changed) and (now - self._last_status_write) < 5.0:
             return
         self._last_status_write = now
         self.state_file.parent.mkdir(parents=True, exist_ok=True)
@@ -1187,6 +1206,23 @@ class Bot:
             return False
         return True
 
+    async def ask_shared_judge(self, question, context, timeout, failure):
+        """Rule through the judge service that also serves the OneBot bot."""
+        async with self.session.post(self.shared_judge_url,
+                                     json={'question': question, 'context': context,
+                                           'timeout': timeout - 5},
+                                     timeout=aiohttp.ClientTimeout(total=timeout)) as response:
+            if response.status == 504:
+                raise asyncio.TimeoutError
+            if response.status != 200:
+                raise RuntimeError(f'shared judge HTTP {response.status}')
+            payload = await response.json()
+        failure.update(payload.get('failure') or {})
+        if payload.get('type') == 'CitationAnswer' and 'body' in payload:
+            return CitationAnswer(payload['body'], tuple(payload.get('references') or ()),
+                                  ruling=payload.get('ruling', True))
+        return str(payload['text'])
+
     async def finish_candidate_page(self, pending, scene, target, page, message_id):
         """Record the new page, then recall the previous one while it is still eligible."""
         if not isinstance(pending, dict):
@@ -1292,15 +1328,10 @@ class Bot:
         from riftref_core.format_utils import format_ruling_answer, renumber_citations
         raw_body = clean_model_markdown(answer.body)
         raw_refs = [ref for ref in answer.references if isinstance(ref, dict)]
-        renumbered_body, ordered_refs = renumber_citations(raw_body, raw_refs)
-        body = format_ruling_answer(renumbered_body, None, include_sources=False)
-        references = {num: {**ref, 'n': num} for num, ref in ordered_refs}
-        if not references:
-            references = {ref.get('n'): ref for ref in raw_refs}
         citation_pattern = re.compile(r'(?<!!)\[(\d+(?:\s*(?:,|-)\s*\d+)*)\]')
-        valid_numbers = {number for number, ref in references.items()
-                         if isinstance(number, int) and number > 0 and valid_source_url(ref.get('url'))}
-        cited_numbers = set()
+        usable_refs = [ref for ref in raw_refs
+                       if isinstance(ref.get('n'), int) and ref['n'] > 0 and valid_source_url(ref.get('url'))]
+        valid_numbers = {ref['n'] for ref in usable_refs}
         unavailable = False
 
         def normalize_citation(match):
@@ -1320,11 +1351,17 @@ class Bot:
                         unavailable = True
                 numbers.extend(selected)
             numbers = list(dict.fromkeys(numbers))
-            cited_numbers.update(numbers)
             return ''.join(f'[{number}]' for number in numbers)
 
-        body = citation_pattern.sub(normalize_citation, body)
-        cited = sorted(cited_numbers)
+        # Unusable numbers go first: left in place they would collide with renumbered ones.
+        body = citation_pattern.sub(normalize_citation, raw_body)
+        if unavailable:
+            body = re.sub(r'([、，,])(?:\s*[、，,])+', r'\1', body)
+        body, ordered_refs = renumber_citations(body, usable_refs)
+        if answer.ruling:
+            body = format_ruling_answer(body, None, include_sources=False)
+        references = {num: {**ref, 'n': num} for num, ref in ordered_refs}
+        cited = sorted(references)
         if unavailable:
             body = body.rstrip() + '\n\n（部分引用缺少可用来源链接，相关依据不足。）'
 
@@ -1422,11 +1459,13 @@ class Bot:
             if max_chunks <= 0:
                 return '', [], bool(value)
             marker = '（已截断）'
-            protected_suffix = ''
-            prefix_value = value
-            if value.endswith(SEMANTIC_UNCERTAINTY_NOTICE):
-                protected_suffix = '\n\n' + SEMANTIC_UNCERTAINTY_NOTICE
-                prefix_value = value[:-len(protected_suffix)]
+            # Notes on which cards were assumed must survive truncation.
+            notes = re.search(r'(?:\n+(?:注：[^\n]+|（[^\n]*引用[^\n]*）|'
+                              + re.escape(SEMANTIC_UNCERTAINTY_NOTICE) + r'))+\s*$', value)
+            protected_suffix = '\n\n' + notes.group().strip() if notes else ''
+            if len(protected_suffix.encode('utf-8')) > (max_bytes or limit) // 2:
+                protected_suffix = ''
+            prefix_value = value[:notes.start()] if protected_suffix else value
             chars = list(prefix_value)
             low, high, best = 0, len(chars), None
             while low <= high:
@@ -2647,6 +2686,10 @@ class Bot:
                                     'strong_unknown': 0, 'weak_unknown': 0}, 'codes': []}
         help_menu=False
         card_without_image=False
+        followup=[]
+        judged_question=''
+        ruled=False
+        judge_failure={}
         model_active=bool(self.credentials.get('LLM_BASE_URL') and self.credentials.get('LLM_MODEL'))
         fallback_config = resolve_fallback_config(self.credentials)
         reasoning_effort, reasoning_policies = normalize_reasoning_config(self.credentials, warn=False)
@@ -2658,12 +2701,14 @@ class Bot:
         async def announce_model_request():
             nonlocal reply_prefix
             queued=self.model_gate.locked()
-            await self.send_reply(path,'收到，正在查阅资料，请稍等。',msgid,key,member or target,seq_offset=reply_prefix)
+            await self.send_reply(path,'收到，正在查阅资料。通常一分钟内回复，复杂问题可能要两到四分钟，请稍等。',msgid,key,member or target,seq_offset=reply_prefix)
             reply_prefix+=1
             if queued:
                 await self.send_reply(path,'当前请求较多，已加入队列。',msgid,key,member or target,seq_offset=reply_prefix)
                 reply_prefix+=1
         async def run_model_judge(prompt, classify=True):
+            nonlocal judged_question, ruled
+            judged_question=prompt
             async with self.model_gate:
                 judge=Judge(self.entries,self.session,self.credentials.get('LLM_BASE_URL',''),self.credentials.get('LLM_API_KEY',''),self.credentials.get('LLM_MODEL',''),search_tool=migrated_search,router=model_router)
                 evidence=None
@@ -2671,14 +2716,25 @@ class Bot:
                     evidence=await asyncio.to_thread(retrieve_multi_source_evidence,
                                                      prompt,total_limit=INITIAL_EVIDENCE_LIMIT,search_tool=migrated_search)
                 if model_active and classify and not evidence:
-                    scope=await judge.classify_question(prompt)
+                    # A bare follow-up looks off-topic without the question it refers to.
+                    scope=await judge.classify_question(
+                        '\n'.join(['上一个问题：'+item['question'] for item in followup[-1:]]+[prompt]))
                     if scope is False:
                         return '这个问题不属于 Riftbound 规则、卡牌或勘误范围，我无法据此作答。'
                     if scope is None:
                         return model_router.failure_message()
-                if model_active:
-                    return await judge.reply(prompt,initial_evidence=evidence)
-                return await judge.reply(prompt)
+                if model_active and self.shared_judge_url:
+                    try:
+                        reply=await self.ask_shared_judge(
+                            prompt, followup, max(10, 240-(time.monotonic()-started)), judge_failure)
+                        ruled=isinstance(reply, CitationAnswer) and reply.ruling
+                        return reply
+                    except (aiohttp.ClientOSError, aiohttp.ServerDisconnectedError) as error:
+                        LOG.warning('共享裁判服务连接失败，改用本地裁判 (%s)', type(error).__name__)
+                reply=(await judge.reply(prompt,initial_evidence=evidence,context_prefix=format_context(followup))
+                       if model_active else await judge.reply(prompt))
+                ruled=isinstance(reply, CitationAnswer) and reply.ruling
+                return reply
         async def recognize_question_mentions(question, rule_mentions, context_card=None):
             """Use a short semantic pass; catalog validation remains authoritative."""
             started_semantic = time.monotonic()
@@ -2822,7 +2878,7 @@ class Bot:
                 pending=None
             page_command = candidate_page_command(content)
 
-            async def verify_question(question, mentions, chosen, *, uncertain=False):
+            async def verify_question(question, mentions, chosen, *, uncertain=False, recognition=None):
                 """Confirm every ambiguous or strongly positioned card span before judging."""
                 nonlocal candidate_allow_zero, candidate_prompt, card_resolution
                 confirmed = [card for card in chosen if card.get('title') and card.get('code')]
@@ -2848,7 +2904,7 @@ class Bot:
                         pending_mentions.append(dict(mention, candidates=candidates))
                     elif status == 'unknown':
                         counts['weak_unknown'] += 1
-                    elif mention.get('interpretation') == '缺少历史指代':
+                    elif mention.get('interpretation') == '缺少历史指代' and not followup:
                         return '请提供所指卡牌的完整卡名或卡号。', None
                 unique = {}
                 for card in confirmed:
@@ -2865,11 +2921,12 @@ class Bot:
                     candidate_allow_zero = group['status'] == 'unknown'
                     candidate_prompt = True
                     self.pending[choice_key] = {
-                        'expires': now+120, 'results': candidates, 'question': question,
+                        'expires': time.monotonic()+120, 'results': candidates, 'question': question,
                         'flow': 'question', 'mention_flow': True,
                         'remaining_mentions': pending_mentions[1:], 'confirmed_cards': list(unique.values()),
                         'group_name': name, 'allow_zero': candidate_allow_zero,
                         'semantic_uncertain': uncertain,
+                        'recognition': recognition, 'followup': followup,
                         'interpretations': [m['interpretation'] for m in mentions
                                             if m.get('interpretation') and m['status'] == 'resolved'],
                     }
@@ -2896,7 +2953,7 @@ class Bot:
                                    if m.get('interpretation') and m['status'] == 'resolved']
                 if interpretations:
                     prefix = '\n'.join(interpretations) + '\n\n'
-                    reply = (CitationAnswer(prefix + reply.body, reply.references)
+                    reply = (replace(reply, body=prefix + reply.body)
                              if isinstance(reply, CitationAnswer) else prefix + reply)
                 if uncertain and unique:
                     names = '、'.join(f"{card['title']}（{card['code']}）" for card in unique.values())
@@ -2904,7 +2961,7 @@ class Bot:
                             '请发送完整卡名或卡号后重新提问。')
                     # Keep the uncertainty notice visible if the platform budget
                     # later truncates a long answer.
-                    reply = (CitationAnswer(note + '\n\n' + reply.body, reply.references)
+                    reply = (replace(reply, body=note + '\n\n' + reply.body)
                              if isinstance(reply, CitationAnswer) else note + '\n\n' + str(reply))
                 return reply, None
 
@@ -2944,6 +3001,7 @@ class Bot:
                 if content == '0' and pending.get('mention_flow') and pending.get('allow_zero'):
                     selected_choice = content
                     self.pending.pop(choice_key, None)
+                    followup = pending.get('followup') or []
                     remaining = list(pending.get('remaining_mentions', []))
                     remaining = [{'mention': '', 'status': 'resolved', 'candidates': [],
                                   'interpretation': value} for value in pending.get('interpretations', [])] + remaining
@@ -2954,16 +3012,26 @@ class Bot:
                 elif 0<=index<len(pending['results']):
                     selected_choice=content
                     selected=pending['results'][index]; self.pending.pop(choice_key,None)
+                    followup=pending.get('followup') or []
                     if pending.get('flow')=='question' and pending.get('mention_flow'):
                         self.card_history[history_key] = {'card': selected, 'expires': now+120}
                         remaining = pending.get('remaining_mentions', [])
+                        uncertain = pending.get('semantic_uncertain', False)
+                        recognition = pending.get('recognition')
+                        if recognition and not remaining:
+                            # Every locally ambiguous name is settled; add what the model found meanwhile.
+                            asked, task = recognition
+                            merged, uncertain = await task
+                            merged = settle_confirmed_cards(merged, followup)
+                            remaining = [m for m in merged if m.get('mention') not in asked]
+                            recognition = None
                         interpretations = pending.get('interpretations', [])
                         if interpretations:
                             remaining = [{'mention': '', 'status': 'resolved', 'candidates': [],
                                           'interpretation': value} for value in interpretations] + remaining
                         result, candidate_results = await verify_question(
                             pending['question'], remaining, pending.get('confirmed_cards', []) + [selected],
-                            uncertain=pending.get('semantic_uncertain', False))
+                            uncertain=uncertain, recognition=recognition)
                         image = None
                     elif pending.get('flow')=='question':
                         content=pending['question']+'\n已确认卡牌：'+selected['title']
@@ -2971,8 +3039,9 @@ class Bot:
                         if remaining:
                             group=remaining[0]
                             candidate_results=group['results']
-                            self.pending[choice_key]={'expires':now+120,'results':group['results'],
-                                                      'question':content,'flow':'question','group_name':group['name']}
+                            self.pending[choice_key]={'expires':time.monotonic()+120,'results':group['results'],
+                                                      'question':content,'flow':'question','group_name':group['name'],
+                                                      'followup':followup}
                             prompt=' @我 并回复编号' if typ.startswith('GROUP') else '回复编号'
                             result=f"还需确认「{group['name']}」对应的卡牌，请在两分钟内{prompt}：\n"+'\n'.join(
                                 f"{i+1}. {card_candidate_label(x)}" for i,x in enumerate(group['results']))
@@ -2993,7 +3062,7 @@ class Bot:
                             result=f"{card_heading(selected)}\n{selected.get('text','')}\n来源：{selected.get('source_url','')}"
                         else:
                             result=CitationAnswer(f"[1] {selected.get('title','资料')}\n{selected.get('text','')}",
-                                                  citation_records([selected]))
+                                                  citation_records([selected]), ruling=False)
                 else:
                     result='编号无效，请重新发送“查卡 卡名”或“搜索 关键词”。'; image=None
             elif content in ('查卡','搜索'):
@@ -3063,7 +3132,7 @@ class Bot:
                     homophone_note=f"没有找到「{card_query}」，已按同音卡名查询。\n"
                 if len(results)>1:
                     candidate_results=results
-                    self.pending[choice_key]={'expires':now+120,'results':results,'question':card_query,'language':language}
+                    self.pending[choice_key]={'expires':time.monotonic()+120,'results':results,'question':card_query,'language':language}
                     prompt=' @我 并回复编号' if typ.startswith('GROUP') else '回复编号'
                     is_homophone=any('同音错字候选' in x.get('text','') for x in results)
                     prefix='没有找到匹配卡牌，可能是同音错字，请确认：\n' if is_homophone else '找到多个候选，请在两分钟内'+prompt+'：\n'
@@ -3125,13 +3194,13 @@ class Bot:
                             cited_body='\n\n'.join(
                                 f"[{index}] {item.get('title','资料')}\n{item.get('text','')}"
                                 for index,item in enumerate(cited_entries,1))
-                            direct_rule_result=CitationAnswer(cited_body,citation_records(cited_entries))
+                            direct_rule_result=CitationAnswer(cited_body,citation_records(cited_entries),ruling=False)
                             results=exact
                 if direct_rule_result is not None:
                     result=direct_rule_result; image=None
                 elif len(results)>1:
                     candidate_results=results
-                    self.pending[choice_key]={'expires':now+120,'results':results,'question':q}
+                    self.pending[choice_key]={'expires':time.monotonic()+120,'results':results,'question':q}
                     prompt=' @我 并回复编号' if typ.startswith('GROUP') else '回复编号'
                     result='找到多个资料，请在两分钟内'+prompt+'：\n'+'\n'.join(f"{i+1}. {x['title']}：{re.sub(r'\s+',' ',x.get('text',''))[:36]}" for i,x in enumerate(results)); image=None
                 else:
@@ -3145,19 +3214,34 @@ class Bot:
                         result=f"{x['title']}\n{text}\n来源：{x.get('source_url','')}"
                         card_without_image=True
                     elif x:
-                        result=CitationAnswer(f"[1] {x.get('title','资料')}\n{text}",citation_records([x]))
+                        result=CitationAnswer(f"[1] {x.get('title','资料')}\n{text}",citation_records([x]),ruling=False)
                     else:
                         result='没有找到匹配资料。可尝试英文关键词或规则编号。'
             else:
                 content, corrections=await asyncio.to_thread(correct_unique_homophones, content)
                 mentions=await asyncio.to_thread(resolve_mentions, content, history=history['card'] if history else None)
-                mentions, semantic_uncertain=await recognize_question_mentions(content, mentions,
-                    history.get('card') if history else None)
+                if is_followup(content):
+                    followup=previous_exchanges(self.recent_context.snapshot(f'{chat_type}:{target}', limit=20), member or target)
+                mentions=settle_confirmed_cards(mentions, followup)
+                recognizing=asyncio.create_task(recognize_question_mentions(content, mentions,
+                    history.get('card') if history else None))
+                self.tasks.add(recognizing)
+                recognizing.add_done_callback(self.tasks.discard)
+                recognition=None
+                ambiguous=[m for m in mentions if m.get('status')=='ambiguous' and m.get('candidates')]
+                if ambiguous:
+                    # The user has to choose anyway: ask now and let recognition finish meanwhile.
+                    mentions, semantic_uncertain=ambiguous, False
+                    recognition=({m['mention'] for m in ambiguous}, recognizing)
+                else:
+                    mentions, semantic_uncertain=await recognizing
+                    mentions=settle_confirmed_cards(mentions, followup)
                 mentions=[{'mention': '', 'status': 'resolved', 'candidates': [],
                            'interpretation': f"注：已将「{typo}」理解为「{card.get('name','')}」；如果不是这张，请用完整卡名重新提问。"}
                           for typo, card in corrections] + mentions
                 if mentions:
-                    result, candidate_results=await verify_question(content, mentions, [], uncertain=semantic_uncertain)
+                    result, candidate_results=await verify_question(content, mentions, [], uncertain=semantic_uncertain,
+                                                                    recognition=recognition)
                     image=None
                 else:
                     groups=await asyncio.to_thread(migrated_ambiguous_card_groups,content)
@@ -3165,8 +3249,8 @@ class Bot:
                         group=groups[0]
                         candidates=group['results']
                         candidate_results=candidates
-                        self.pending[choice_key]={'expires':now+120,'results':candidates,'question':content,
-                                                  'flow':'question','group_name':group['name']}
+                        self.pending[choice_key]={'expires':time.monotonic()+120,'results':candidates,'question':content,
+                                                  'flow':'question','group_name':group['name'],'followup':followup}
                         prompt=' @我 并回复编号' if typ.startswith('GROUP') else '回复编号'
                         typo=next((x.get('homophone_query') for x in candidates if x.get('homophone_query')),'')
                         typo_note=f'（「{typo}」可能是「{group["name"]}」，请确认）' if typo else ''
@@ -3177,7 +3261,7 @@ class Bot:
                         result=await asyncio.wait_for(run_model_judge(content),timeout=max(1,240-(time.monotonic()-started)))
                         if semantic_uncertain and has_unresolved_card_position(content, mentions):
                             notice = SEMANTIC_UNCERTAINTY_NOTICE
-                            result = (CitationAnswer(result.body.rstrip() + '\n\n' + notice, result.references)
+                            result = (replace(result, body=result.body.rstrip() + '\n\n' + notice)
                                       if isinstance(result, CitationAnswer) else str(result).rstrip() + '\n\n' + notice)
                         image=None
             if help_menu:
@@ -3199,15 +3283,16 @@ class Bot:
                 await self.send_reply(path,result,msgid,key,member or target,seq_offset=reply_prefix)
             response_sent=True
             finish_event={'event':'finish','timestamp':datetime.now(timezone.utc).isoformat(),'chat_type':chat_type,'group_openid':target if typ.startswith('GROUP') else None,'user_openid':member or target,'message_id':msgid,'interaction_id':msgid,'result':'answered','processed_text':result.body if isinstance(result,CitationAnswer) else result,'processing_type':'command' if incoming_content.startswith(('查卡 ','搜索 ')) else 'question','duration_ms':int((time.monotonic()-started)*1000),'selection':selected_choice,'card_resolution':card_resolution}
-            finish_event.update(model_router.failure_fields())
+            finish_event.update(model_router.failure_fields() or judge_failure)
             if __import__('riftref_core.bug_report', fromlist=['parse_bug_command']).parse_bug_command(content) is None:
                 self.recent_context.record(
                     f'{chat_type}:{target}',
                     user_id=member or target,
                     processing_type=finish_event['processing_type'],
-                    query=incoming_content,
+                    query=judged_question or incoming_content,
                     reply_preview=str(finish_event['processed_text'] or ''),
-                    result='answered',
+                    # Only rulings can serve as context for a follow-up.
+                    result='answered' if ruled else 'replied',
                     duration_ms=finish_event['duration_ms'],
                 )
             await asyncio.to_thread(self.interactions.append, finish_event)

@@ -26,9 +26,8 @@ class CardMaterialFallbackTests(unittest.IsolatedAsyncioTestCase):
             'orientation': orientation, 'language': language,
         }
 
-    async def test_portrait_chinese_and_english_landscape_skip_material_api(self):
-        cases = ((self.card(orientation='portrait'), '#315px #440px'),
-                 (self.card(language='英文'), '#440px #315px'))
+    async def test_portrait_chinese_skips_material_api(self):
+        cases = ((self.card(orientation='portrait'), '#315px #440px'),)
         for card, dimensions in cases:
             bot, key, path = self.bot('group')
             bot.materialize_card_images = AsyncMock(side_effect=AssertionError('material API should not run'))
@@ -42,17 +41,18 @@ class CardMaterialFallbackTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn(f' {dimensions}](', payload['markdown']['content'])
 
     async def test_landscape_success_uses_material_reference(self):
-        bot, key, path = self.bot('c2c')
         media = 'qqbot-media://image/v1/mock-token'
-        bot.materialize_card_images = AsyncMock(return_value={
-            **self.card(), 'image_url': media, 'image_urls': [media]})
-        with patch.object(bot.interactions, 'append'):
-            await bot.send_card(path, self.card(), '卡文', 'message', key)
-        bot.materialize_card_images.assert_awaited_once()
-        payload = bot.send.await_args.args[1]
-        self.assertEqual(payload['msg_type'], 2)
-        self.assertIn(media, payload['markdown']['content'])
-        self.assertIn('keyboard', payload)
+        for language in ('中文', '英文'):
+            bot, key, path = self.bot('c2c')
+            card = self.card(language=language)
+            bot.materialize_card_images = AsyncMock(return_value={**card, 'image_url': media, 'image_urls': [media]})
+            with patch.object(bot.interactions, 'append'):
+                await bot.send_card(path, card, '卡文', 'message', key)
+            bot.materialize_card_images.assert_awaited_once()
+            payload = bot.send.await_args.args[1]
+            self.assertEqual(payload['msg_type'], 2)
+            self.assertIn(media, payload['markdown']['content'])
+            self.assertIn('keyboard', payload)
 
     async def test_material_failures_keep_markdown_keyboard_for_both_scenes(self):
         cases = (

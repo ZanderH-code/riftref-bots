@@ -18,7 +18,7 @@ class PanelCommandTests(unittest.IsolatedAsyncioTestCase):
                 with self.subTest(scene=scene,command=command):
                     b1=self.bot(); b2=self.bot()
                     async def render(card,language): return qqbot.render_card(card,language)
-                    with patch('qqbot.enrich_card',new=render), patch.object(b1.interactions,'append'), patch.object(b2.interactions,'append'):
+                    with patch('qqbot.secrets.token_hex',return_value='0'*8), patch('qqbot.enrich_card',new=render), patch.object(b1.interactions,'append'), patch.object(b2.interactions,'append'):
                         await b1.dispatch(event(scene,expected,'same'))
                         await b2.dispatch(event(scene,('<@!bot> ' if scene=='group' else '')+command,'same'))
                     self.assertEqual([c.args[1] for c in b1.send.await_args_list],[c.args[1] for c in b2.send.await_args_list])

@@ -2,7 +2,7 @@ import json
 import unittest
 from unittest.mock import patch
 from aiohttp import web, ClientSession
-from referee import Judge, parse_document
+from referee import INITIAL_EVIDENCE_CHARS, Judge, parse_document
 
 
 class JudgeIntegrationTests(unittest.IsolatedAsyncioTestCase):
@@ -67,7 +67,7 @@ class JudgeIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_quote_check_uses_full_retrieved_text_even_when_prompt_is_truncated(self):
         card = {'kind': 'Card', 'title': '测试卡',
-                'text': '甲' * 1200 + '部署：抽两张牌，然后弃一张牌。',
+                'text': '甲' * INITIAL_EVIDENCE_CHARS + '部署：抽两张牌，然后弃一张牌。',
                 'source_url': 'https://riftref.org/zh/cards/test'}
         class Response:
             async def __aenter__(self): return self

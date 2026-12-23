@@ -105,7 +105,7 @@ systemctl --user restart riftref-qq-official.service
 ## 测试与运行限制
 
 ```sh
-.venv/bin/python -m unittest discover -s tests -v
+RIFTREF_INTERACTION_LOG_DIR=$(mktemp -d) .venv/bin/python -m unittest discover -s tests -v
 .venv/bin/python scripts/simulate.py
 .venv/bin/python scripts/live_model_check.py
 ```

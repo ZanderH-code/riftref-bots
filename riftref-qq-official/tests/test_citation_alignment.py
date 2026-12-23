@@ -5,7 +5,7 @@ from unittest.mock import patch
 from aiohttp import web, ClientSession
 
 import referee
-from referee import (Judge, align_citations, citation_records,
+from referee import (INITIAL_EVIDENCE_LIMIT, Judge, align_citations, citation_records,
                      drop_unconfirmed_same_base, resolve_citations,
                      retrieve_multi_source_evidence)
 from riftsearch import search as local_search
@@ -23,6 +23,10 @@ AHRI_UNITS = ('阿狸 嫣然狐媚', '阿狸 天真绮梦', '阿狸 自信闪耀
 def citations(text):
     return [int(value) for group in re.findall(r'\[([^\]]+)\]', text)
             for value in re.findall(r'\d+', group)]
+
+
+def q2_faq_number(evidence):
+    return next(number for number, item in enumerate(evidence, 1) if '问题 1.1' in item['title'])
 
 
 class CitationAlignmentTests(unittest.TestCase):
@@ -79,13 +83,15 @@ class CitationAlignmentTests(unittest.TestCase):
         self.assertNotIn('[6]', aligned)
 
     def test_q2_misnumbered_citations_are_realigned(self):
-        evidence = retrieve_multi_source_evidence(Q2, total_limit=8)
-        correct = '该 FAQ 明确说明，即使所有效果都无法执行，仍视为成功打出。[6]'
+        evidence = retrieve_multi_source_evidence(Q2, total_limit=INITIAL_EVIDENCE_LIMIT)
+        faq = q2_faq_number(evidence)
+        correct = f'该 FAQ 明确说明，即使所有效果都无法执行，仍视为成功打出。[{faq}]'
         text = ('是的，仍视为成功打出并完成结算，但所有效果都无法执行时不产生效果。[1][2] '
                 + correct)
         aligned, refs = align_citations(text, evidence)
-        self.assertEqual(refs, [6])
-        self.assertIn('不产生效果。[6]', aligned)
+        # The first sentence is supported by the rule, the FAQ, or both.
+        self.assertIn(faq, refs)
+        self.assertRegex(aligned, r'不产生效果。\[\d+\]')
         self.assertIn(correct, aligned)
         self.assertNotIn('[1]', aligned)
         self.assertNotIn('[2]', aligned)
@@ -222,14 +228,15 @@ class CitationAlignmentIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('亚索', result.references[1]['title'])
 
     async def test_mock_q2_wrong_numbers_are_corrected_before_send(self):
-        evidence = retrieve_multi_source_evidence(Q2, total_limit=8)
+        evidence = retrieve_multi_source_evidence(Q2, total_limit=INITIAL_EVIDENCE_LIMIT)
+        faq = q2_faq_number(evidence)
         result = await self._reply(
             Q2, evidence,
             '是的，仍视为成功打出并完成结算，但所有效果都无法执行时不产生效果。[1][2]'
-            ' 该 FAQ 明确说明，即使所有效果都无法执行，仍视为成功打出。[6]')
-        self.assertEqual(set(citations(result.body)), {6})
-        self.assertEqual(result.references[0]['n'], 6)
-        self.assertIn('问题 1.1', result.references[0]['title'])
+            f' 该 FAQ 明确说明，即使所有效果都无法执行，仍视为成功打出。[{faq}]')
+        self.assertFalse({1, 2} & set(citations(result.body)))
+        titles = {record['n']: record['title'] for record in result.references}
+        self.assertIn('问题 1.1', titles[faq])
 
     async def test_mock_q3_wrong_numbers_are_corrected_before_send(self):
         evidence = retrieve_multi_source_evidence(Q3, total_limit=8)

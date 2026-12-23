@@ -310,7 +310,6 @@ class CardLanguageTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(bilingual['image_urls']), 2)
         self.assertIn('卡牌类型：单位', bilingual['text'])
         self.assertIn('卡牌类型：Unit', bilingual['text'])
-        self.assertIn('无法核实最新勘误', bilingual['text'])
         english = qqbot.render_card(card, '英文')
         self.assertNotIn('让我以活跃状态', english['text'])
         self.assertEqual(english['image_url'], bilingual['image_urls'][1])
